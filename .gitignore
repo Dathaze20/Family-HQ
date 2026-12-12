@@ -1,0 +1,16 @@
+*.iml
+.gradle/
+local.properties
+.idea/
+.DS_Store
+build/
+captures/
+.externalNativeBuild
+.cxx
+*.apk
+*.aab
+*.keystore
+# The fixed debug key stays: its fingerprint is the one registered in Firebase.
+!app/debug.keystore
+# Firebase project config. CI writes it from the GOOGLE_SERVICES_JSON secret.
+google-services.json

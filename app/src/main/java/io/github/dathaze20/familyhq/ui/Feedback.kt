@@ -1,0 +1,73 @@
+package io.github.dathaze20.familyhq.ui
+
+import android.content.Context
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.speech.tts.TextToSpeech
+import java.util.Locale
+
+/**
+ * Taps you can feel. Grown from PocketPad's Haptics: a crisp click on every press, and a short
+ * rising double pulse when a task is done, so finishing something feels like something.
+ */
+class Haptics(context: Context) {
+
+    private val vibrator: Vibrator? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+
+    fun tap() = predefined(VibrationEffect.EFFECT_CLICK, 22, 220)
+
+    fun tick() = predefined(VibrationEffect.EFFECT_TICK, 10, 120)
+
+    fun success() {
+        val v = vibrator ?: return
+        if (v.hasAmplitudeControl()) {
+            v.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 18, 70, 32), intArrayOf(0, 140, 0, 255), -1))
+        } else {
+            v.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 18, 70, 32), -1))
+        }
+    }
+
+    fun error() = predefined(VibrationEffect.EFFECT_DOUBLE_CLICK, 40, 255)
+
+    /** Predefined effects need Android 10; Android 9 gets a short one-shot instead. */
+    private fun predefined(effect: Int, fallbackMs: Long, fallbackAmp: Int) {
+        val v = vibrator ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            v.vibrate(VibrationEffect.createPredefined(effect))
+        } else {
+            v.vibrate(VibrationEffect.createOneShot(fallbackMs, fallbackAmp))
+        }
+    }
+}
+
+/** Reads cards out loud with the phone's own offline voice. */
+class Speaker(context: Context) : TextToSpeech.OnInitListener {
+
+    private var ready = false
+    private val tts = TextToSpeech(context.applicationContext, this)
+
+    override fun onInit(status: Int) {
+        if (status == TextToSpeech.SUCCESS) {
+            tts.language = Locale.US
+            tts.setSpeechRate(0.95f)
+            ready = true
+        }
+    }
+
+    fun say(text: String) {
+        if (ready) tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "familyhq")
+    }
+
+    fun shutdown() {
+        tts.stop()
+        tts.shutdown()
+    }
+}

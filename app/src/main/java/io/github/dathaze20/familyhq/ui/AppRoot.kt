@@ -1,0 +1,86 @@
+package io.github.dathaze20.familyhq.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import io.github.dathaze20.familyhq.data.Role
+import kotlinx.coroutines.delay
+
+/** Decides which room the app is in. */
+@Composable
+fun AppRoot(vm: AppViewModel) {
+    val context = LocalContext.current
+    val haptics = remember { Haptics(context) }
+    val speaker = remember { Speaker(context) }
+    DisposableEffect(Unit) { onDispose { speaker.shutdown() } }
+
+    val uid by vm.uid.collectAsState()
+    val familyId by vm.familyId.collectAsState()
+    val family by vm.family.collectAsState()
+    val members by vm.members.collectAsState()
+    val tasks by vm.tasks.collectAsState()
+    val pending by vm.pending.collectAsState()
+    val ledger by vm.ledger.collectAsState()
+    val todayCompletions by vm.todayCompletions.collectAsState()
+    val today by vm.today.collectAsState()
+    val screen by vm.screen.collectAsState()
+    val busy by vm.busy.collectAsState()
+    val message by vm.message.collectAsState()
+
+    Box(Modifier.fillMaxSize().background(HQ.Ground)) {
+        when {
+            !vm.firebaseReady -> FirebaseMissingScreen()
+            uid == null -> SignInScreen(vm, haptics, busy)
+            familyId == null -> LoadingScreen()
+            familyId == "" -> FamilySetupScreen(vm, haptics, busy)
+            else -> when (val s = screen) {
+                Screen.Picker -> PickerScreen(vm, members, family?.name ?: "", haptics)
+
+                is Screen.KidHome -> members.firstOrNull { it.id == s.kidId && it.role == Role.KID }
+                    ?.let { KidHomeScreen(vm, it, tasks, today, todayCompletions, pending, ledger, haptics) }
+                    ?: GoBack(vm)
+
+                is Screen.Mission -> members.firstOrNull { it.id == s.kidId && it.role == Role.KID }
+                    ?.let { MissionScreen(vm, it, tasks, today, todayCompletions, haptics, speaker) }
+                    ?: GoBack(vm)
+
+                is Screen.Parent -> members.firstOrNull { it.id == s.memberId && it.role == Role.PARENT }
+                    ?.let { ParentScreen(vm, it, family, members, tasks, pending, ledger, haptics) }
+                    ?: GoBack(vm)
+            }
+        }
+
+        message?.let { text ->
+            LaunchedEffect(text) {
+                delay(4000)
+                vm.clearMessage()
+            }
+            Snackbar(
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp),
+                action = { TextButton(onClick = { vm.clearMessage() }) { Text("OK") } },
+            ) { Text(text) }
+        }
+    }
+}
+
+/** A profile vanished (deleted on the other phone): fall back to the picker. */
+@Composable
+private fun GoBack(vm: AppViewModel) {
+    LaunchedEffect(Unit) { vm.go(Screen.Picker) }
+    LoadingScreen()
+}

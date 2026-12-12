@@ -1,0 +1,490 @@
+package io.github.dathaze20.familyhq.ui
+
+import android.app.Activity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.dathaze20.familyhq.data.Completion
+import io.github.dathaze20.familyhq.data.Family
+import io.github.dathaze20.familyhq.data.LedgerEntry
+import io.github.dathaze20.familyhq.data.Member
+import io.github.dathaze20.familyhq.data.Money
+import io.github.dathaze20.familyhq.data.Pin
+import io.github.dathaze20.familyhq.data.Role
+import io.github.dathaze20.familyhq.data.Routine
+import io.github.dathaze20.familyhq.data.Routines
+import io.github.dathaze20.familyhq.data.Task
+
+private val tabs = listOf("Approve", "Wallets", "Routine", "Family")
+
+@Composable
+fun ParentScreen(
+    vm: AppViewModel,
+    me: Member,
+    family: Family?,
+    members: List<Member>,
+    tasks: List<Task>,
+    pending: List<Completion>,
+    ledger: List<LedgerEntry>,
+    haptics: Haptics,
+) {
+    BackHandler { vm.go(Screen.Picker) }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val kids = members.filter { it.role == Role.KID }.sortedBy { it.order }
+
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            IconButton(onClick = { haptics.tick(); vm.go(Screen.Picker) }) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Switch profile")
+            }
+            Avatar(me.name, me.avatar, HQ.profileColor(me.colorIndex), size = 44.dp, ring = 2.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(me.name, style = MaterialTheme.typography.titleLarge)
+                Text("Parent controls", color = HQ.TextSecondary, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        TabRow(selectedTabIndex = tab, containerColor = HQ.Ground) {
+            tabs.forEachIndexed { i, label ->
+                Tab(
+                    selected = tab == i,
+                    onClick = { haptics.tick(); tab = i },
+                    text = { Text(if (i == 0 && pending.isNotEmpty()) "$label (${pending.size})" else label) },
+                )
+            }
+        }
+        when (tab) {
+            0 -> ApproveTab(vm, kids, pending, haptics)
+            1 -> WalletsTab(vm, kids, pending, ledger, haptics)
+            2 -> RoutineTab(vm, tasks, haptics)
+            else -> FamilyTab(vm, me, family, members, haptics)
+        }
+    }
+}
+
+// ---------------- Approve ----------------
+
+@Composable
+private fun ApproveTab(vm: AppViewModel, kids: List<Member>, pending: List<Completion>, haptics: Haptics) {
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (pending.isEmpty()) {
+            item { EmptyNote("Nothing waiting. When the kids check off a step, it shows up here for you to approve.") }
+        } else {
+            item {
+                GlowButton("Approve all ${pending.size}", HQ.sweep(HQ.Green), haptics) {
+                    haptics.success()
+                    vm.approve(pending)
+                }
+            }
+            items(pending.sortedWith(compareBy({ it.date }, { it.kidId })), key = { it.id }) { c ->
+                val kid = kids.firstOrNull { it.id == c.kidId }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(HQ.Surface)
+                        .padding(12.dp),
+                ) {
+                    Text(c.emoji, fontSize = 30.sp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(c.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            "${kid?.name ?: "Removed profile"} · ${Money.format(c.cents)} · ${c.date}",
+                            color = HQ.TextSecondary,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    IconButton(onClick = { haptics.error(); vm.reject(c) }) {
+                        Icon(Icons.Filled.Close, contentDescription = "Not done", tint = HQ.Red)
+                    }
+                    IconButton(onClick = { haptics.success(); vm.approve(listOf(c)) }) {
+                        Icon(Icons.Filled.Check, contentDescription = "Approve", tint = HQ.Green)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------------- Wallets ----------------
+
+@Composable
+private fun WalletsTab(
+    vm: AppViewModel,
+    kids: List<Member>,
+    pending: List<Completion>,
+    ledger: List<LedgerEntry>,
+    haptics: Haptics,
+) {
+    var entryFor by remember { mutableStateOf<Pair<Member, Boolean>?>(null) } // kid, isSpending
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (kids.isEmpty()) item { EmptyNote("Add the kids in the Family tab first.") }
+        items(kids, key = { it.id }) { kid ->
+            val color = HQ.profileColor(kid.colorIndex)
+            Panel(accent = color) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(kid.name, kid.avatar, color, size = 52.dp, ring = 3.dp)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(kid.name, style = MaterialTheme.typography.titleLarge)
+                        val waiting = Routine.pendingCents(kid.id, pending)
+                        if (waiting > 0) Text("${Money.format(waiting)} waiting", color = HQ.Gold, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text(Money.format(Money.balance(ledger, kid.id)), style = MaterialTheme.typography.headlineSmall, color = HQ.Green)
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(onClick = { haptics.tap(); entryFor = kid to true }, modifier = Modifier.weight(1f)) { Text("Spent") }
+                    OutlinedButton(onClick = { haptics.tap(); entryFor = kid to false }, modifier = Modifier.weight(1f)) { Text("Bonus") }
+                }
+                val recent = ledger.filter { it.kidId == kid.id }.takeLast(3).reversed()
+                if (recent.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    recent.forEach { e ->
+                        Row {
+                            Text(e.reason, color = HQ.TextSecondary, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(Money.format(e.cents), color = if (e.cents < 0) HQ.Red else HQ.TextSecondary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    entryFor?.let { (kid, spending) ->
+        LedgerDialog(
+            title = if (spending) "${kid.name} spent money" else "Bonus for ${kid.name}",
+            reasonHint = if (spending) "What for? (Five Below, park snack…)" else "What for?",
+            onDismiss = { entryFor = null },
+        ) { cents, reason ->
+            vm.addLedgerEntry(kid.id, if (spending) -cents else cents, reason)
+            haptics.success()
+            entryFor = null
+        }
+    }
+}
+
+@Composable
+private fun LedgerDialog(title: String, reasonHint: String, onDismiss: () -> Unit, onSave: (Long, String) -> Unit) {
+    var amount by remember { mutableStateOf("") }
+    var reason by remember { mutableStateOf("") }
+    val cents = Money.parse(amount)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = amount, onValueChange = { amount = it.take(9) },
+                    label = { Text("Amount, like 5 or 2.50") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                )
+                OutlinedTextField(value = reason, onValueChange = { reason = it.take(60) }, label = { Text(reasonHint) }, singleLine = true)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = cents != null && cents > 0 && reason.isNotBlank(), onClick = { onSave(cents ?: 0, reason) }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+// ---------------- Routine ----------------
+
+@Composable
+private fun RoutineTab(vm: AppViewModel, tasks: List<Task>, haptics: Haptics) {
+    var adding by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<Task?>(null) }
+    val morning = tasks.filter { it.routine == Routines.MORNING }.sortedBy { it.order }
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            Text("Morning Mission", style = MaterialTheme.typography.titleLarge)
+            Text("Total a day: ${Money.format(morning.sumOf { it.cents })} per kid", color = HQ.TextSecondary)
+        }
+        items(morning, key = { it.id }) { t ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(HQ.Surface).padding(12.dp),
+            ) {
+                Text(t.emoji, fontSize = 28.sp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(t.title, style = MaterialTheme.typography.titleMedium)
+                    if (t.detail.isNotBlank()) Text(t.detail, color = HQ.TextSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                Text(Money.format(t.cents), color = HQ.Green, fontWeight = FontWeight.Bold)
+                IconButton(onClick = { haptics.tick(); deleting = t }) { Icon(Icons.Filled.Delete, contentDescription = "Remove", tint = HQ.TextSecondary) }
+            }
+        }
+        item {
+            OutlinedButton(onClick = { haptics.tap(); adding = true }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Filled.Add, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Add a step")
+            }
+        }
+    }
+
+    if (adding) {
+        TaskDialog(onDismiss = { adding = false }) { emoji, title, detail, cents ->
+            vm.addTask(emoji, title, detail, cents)
+            haptics.success()
+            adding = false
+        }
+    }
+    deleting?.let { t ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Remove \"${t.title}\"?") },
+            text = { Text("It disappears from every kid's morning. Money already earned stays.") },
+            confirmButton = { TextButton(onClick = { vm.deleteTask(t.id); deleting = null }) { Text("Remove", color = HQ.Red) } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Keep") } },
+        )
+    }
+}
+
+@Composable
+private fun TaskDialog(onDismiss: () -> Unit, onSave: (String, String, String, Long) -> Unit) {
+    var emoji by remember { mutableStateOf("⭐") }
+    var title by remember { mutableStateOf("") }
+    var detail by remember { mutableStateOf("") }
+    var amount by remember { mutableStateOf("0.25") }
+    val cents = Money.parse(amount)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("New step") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(value = emoji, onValueChange = { emoji = it.take(4) }, label = { Text("Emoji") }, singleLine = true)
+                OutlinedTextField(
+                    value = title, onValueChange = { title = it.take(40) }, label = { Text("Step, like Feed the cat") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                )
+                OutlinedTextField(value = detail, onValueChange = { detail = it.take(140) }, label = { Text("How to do it (read aloud)") })
+                OutlinedTextField(
+                    value = amount, onValueChange = { amount = it.take(7) }, label = { Text("Earns") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = title.isNotBlank() && cents != null, onClick = { onSave(emoji, title, detail, cents ?: 0) }) { Text("Add") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+// ---------------- Family ----------------
+
+@Composable
+private fun FamilyTab(vm: AppViewModel, me: Member, family: Family?, members: List<Member>, haptics: Haptics) {
+    val activity = LocalContext.current as Activity
+    var editing by remember { mutableStateOf<Member?>(null) }
+    var addingKid by remember { mutableStateOf(false) }
+    var settingPin by remember { mutableStateOf(false) }
+    var pinFirst by remember { mutableStateOf<String?>(null) }
+
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Panel(accent = HQ.Cyan) {
+                Text("FAMILY CODE", style = MaterialTheme.typography.labelSmall, color = HQ.TextSecondary)
+                Text(family?.joinCode ?: "------", style = MaterialTheme.typography.displaySmall, color = HQ.Cyan, letterSpacing = 6.sp)
+                Text("The other parent signs in on their phone and enters this code to join.", color = HQ.TextSecondary)
+            }
+        }
+        item { Text("Profiles", style = MaterialTheme.typography.titleLarge) }
+        items(members.sortedWith(compareBy({ it.role != Role.KID }, { it.order })), key = { it.id }) { m ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(HQ.Surface).padding(12.dp),
+            ) {
+                Avatar(m.name, m.avatar, HQ.profileColor(m.colorIndex), size = 48.dp, ring = 3.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(m.name, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        if (m.role == Role.KID) "Kid" else if (m.pinHash != null) "Parent · PIN set" else "Parent · no PIN yet",
+                        color = HQ.TextSecondary,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                IconButton(onClick = { haptics.tick(); editing = m }) { Icon(Icons.Filled.Edit, contentDescription = "Edit") }
+            }
+        }
+        item {
+            OutlinedButton(onClick = { haptics.tap(); addingKid = true }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Filled.Add, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Add a kid")
+            }
+        }
+        item {
+            OutlinedButton(onClick = { haptics.tap(); pinFirst = null; settingPin = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (me.pinHash == null) "Set my parent PIN" else "Change my parent PIN")
+            }
+        }
+        item {
+            TextButton(onClick = { vm.signOut(activity) }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, tint = HQ.TextSecondary)
+                Spacer(Modifier.width(8.dp))
+                Text("Sign out of this phone", color = HQ.TextSecondary)
+            }
+        }
+    }
+
+    if (addingKid) {
+        MemberDialog(title = "Add a kid", initial = null, nextColor = members.size, haptics = haptics, onDismiss = { addingKid = false }, onDelete = null) { name, color, avatar ->
+            vm.addKid(name, color, avatar)
+            addingKid = false
+        }
+    }
+    editing?.let { m ->
+        MemberDialog(
+            title = "Edit ${m.name}",
+            initial = m,
+            nextColor = m.colorIndex,
+            haptics = haptics,
+            onDismiss = { editing = null },
+            onDelete = if (m.role == Role.KID) ({ vm.deleteMember(m.id); editing = null }) else null,
+        ) { name, color, avatar ->
+            vm.updateMember(m.id, name, color, avatar)
+            editing = null
+        }
+    }
+    if (settingPin) {
+        PinPadDialog(
+            title = if (pinFirst == null) "New 4-digit PIN" else "Type it again",
+            accent = HQ.profileColor(me.colorIndex),
+            haptics = haptics,
+            onDismiss = { settingPin = false },
+        ) { pin ->
+            val first = pinFirst
+            when {
+                !Pin.isValid(pin) -> false
+                first == null -> { pinFirst = pin; true }
+                first == pin -> { vm.setPin(me.id, pin); haptics.success(); settingPin = false; true }
+                else -> { pinFirst = null; false }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MemberDialog(
+    title: String,
+    initial: Member?,
+    nextColor: Int,
+    haptics: Haptics,
+    onDismiss: () -> Unit,
+    onDelete: (() -> Unit)?,
+    onSave: (String, Int, String?) -> Unit,
+) {
+    val context = LocalContext.current
+    var name by remember { mutableStateOf(initial?.name ?: "") }
+    var color by remember { mutableIntStateOf(nextColor.mod(HQ.ProfileColors.size)) }
+    var avatar by remember { mutableStateOf(initial?.avatar) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) encodeAvatar(context, uri)?.let { avatar = it }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Box(Modifier.clickable {
+                    haptics.tap()
+                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }) {
+                    Avatar(name.ifBlank { "?" }, avatar, HQ.profileColor(color), size = 96.dp)
+                }
+                Text("Tap the circle to pick a photo", color = HQ.TextSecondary, style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(
+                    value = name, onValueChange = { name = it.take(20) }, label = { Text("Name") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HQ.ProfileColors.forEachIndexed { i, c ->
+                        Box(
+                            Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(c)
+                                .border(if (i == color) 3.dp else 0.dp, HQ.TextPrimary, CircleShape)
+                                .clickable { haptics.tick(); color = i },
+                        )
+                    }
+                }
+                if (onDelete != null) {
+                    TextButton(onClick = onDelete) { Text("Remove this profile", color = HQ.Red) }
+                }
+            }
+        },
+        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { haptics.success(); onSave(name, color, avatar) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun EmptyNote(text: String) {
+    Text(text, color = HQ.TextSecondary, modifier = Modifier.padding(vertical = 24.dp, horizontal = 8.dp))
+}

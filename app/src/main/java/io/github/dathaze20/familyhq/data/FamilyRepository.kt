@@ -1,0 +1,268 @@
+package io.github.dathaze20.familyhq.data
+
+import android.util.Log
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Query
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.tasks.await
+
+/**
+ * The only place that talks to Firestore.
+ *
+ * Layout (every family is self-contained, so the same app can serve any family later):
+ *
+ *   users/{uid}                      { familyId }
+ *   joinCodes/{CODE}                 { familyId }
+ *   families/{fid}                   { name, joinCode, parentUids[] }
+ *   families/{fid}/joins/{uid}       { code }        proof a parent knew the code
+ *   families/{fid}/members/{id}      profile circle
+ *   families/{fid}/tasks/{id}        routine step
+ *   families/{fid}/completions/{id}  a checked-off step, pending until a parent approves
+ *   families/{fid}/ledger/{id}       append-only money record; a balance is its sum
+ *
+ * See firestore.rules for who may read and write each one.
+ */
+class FamilyRepository(private val db: FirebaseFirestore) {
+
+    private fun family(fid: String) = db.collection("families").document(fid)
+
+    // ---------- live reads ----------
+
+    fun userFamilyId(uid: String): Flow<String?> = docFlow(db.collection("users").document(uid)) {
+        it?.getString("familyId")
+    }
+
+    fun familyFlow(fid: String): Flow<Family?> = docFlow(family(fid)) { d ->
+        if (d == null || !d.exists()) null else Family(
+            id = d.id,
+            name = d.getString("name") ?: "",
+            joinCode = d.getString("joinCode") ?: "",
+            parentUids = (d.get("parentUids") as? List<*>)?.filterIsInstance<String>() ?: emptyList(),
+        )
+    }
+
+    fun members(fid: String): Flow<List<Member>> = queryFlow(family(fid).collection("members")) { d ->
+        Member(
+            id = d.id,
+            name = d.getString("name") ?: "",
+            role = if (d.getString("role") == "parent") Role.PARENT else Role.KID,
+            colorIndex = (d.getLong("colorIndex") ?: 0L).toInt(),
+            avatar = d.getString("avatar"),
+            pinHash = d.getString("pinHash"),
+            order = (d.getLong("order") ?: 0L).toInt(),
+        )
+    }
+
+    fun tasks(fid: String): Flow<List<Task>> = queryFlow(family(fid).collection("tasks")) { d ->
+        Task(
+            id = d.id,
+            title = d.getString("title") ?: "",
+            detail = d.getString("detail") ?: "",
+            emoji = d.getString("emoji") ?: "⭐",
+            routine = d.getString("routine") ?: Routines.MORNING,
+            order = (d.getLong("order") ?: 0L).toInt(),
+            cents = d.getLong("cents") ?: 0L,
+            kidIds = (d.get("kidIds") as? List<*>)?.filterIsInstance<String>() ?: emptyList(),
+        )
+    }
+
+    /** Today's check-offs plus anything still waiting on a parent from earlier days. */
+    fun completions(fid: String, date: String): Flow<List<Completion>> =
+        queryFlow(family(fid).collection("completions").whereEqualTo("date", date), ::toCompletion)
+
+    fun pending(fid: String): Flow<List<Completion>> =
+        queryFlow(family(fid).collection("completions").whereEqualTo("status", "pending"), ::toCompletion)
+
+    fun ledger(fid: String): Flow<List<LedgerEntry>> = queryFlow(family(fid).collection("ledger")) { d ->
+        LedgerEntry(
+            id = d.id,
+            kidId = d.getString("kidId") ?: "",
+            cents = d.getLong("cents") ?: 0L,
+            reason = d.getString("reason") ?: "",
+        )
+    }
+
+    private fun toCompletion(d: DocumentSnapshot) = Completion(
+        id = d.id,
+        taskId = d.getString("taskId") ?: "",
+        kidId = d.getString("kidId") ?: "",
+        date = d.getString("date") ?: "",
+        status = when (d.getString("status")) {
+            "approved" -> CompletionStatus.APPROVED
+            "rejected" -> CompletionStatus.REJECTED
+            else -> CompletionStatus.PENDING
+        },
+        cents = d.getLong("cents") ?: 0L,
+        title = d.getString("title") ?: "",
+        emoji = d.getString("emoji") ?: "⭐",
+    )
+
+    // ---------- family setup ----------
+
+    /** Creates the family, its join code, the parent's own profile and the starter routine. */
+    suspend fun createFamily(uid: String, parentName: String, familyName: String): String {
+        val fid = db.collection("families").document().id
+        val code = JoinCode.generate()
+        val batch = db.batch()
+        batch.set(
+            family(fid),
+            mapOf(
+                "name" to familyName,
+                "joinCode" to code,
+                "parentUids" to listOf(uid),
+                "createdAt" to FieldValue.serverTimestamp(),
+            ),
+        )
+        batch.set(db.collection("joinCodes").document(code), mapOf("familyId" to fid))
+        batch.set(db.collection("users").document(uid), mapOf("familyId" to fid))
+        batch.set(family(fid).collection("members").document(uid), memberMap(parentName, Role.PARENT, 0, null, 0))
+        DefaultRoutine.morning.forEachIndexed { i, s ->
+            batch.set(
+                family(fid).collection("tasks").document(),
+                mapOf(
+                    "title" to s.title, "detail" to s.detail, "emoji" to s.emoji,
+                    "routine" to Routines.MORNING, "order" to i, "cents" to s.cents,
+                    "kidIds" to emptyList<String>(),
+                ),
+            )
+        }
+        batch.commit().await()
+        return fid
+    }
+
+    /** Returns false if no family has that code. */
+    suspend fun joinFamily(uid: String, parentName: String, rawCode: String): Boolean {
+        val code = JoinCode.normalize(rawCode)
+        if (code.length != 6) return false
+        val fid = db.collection("joinCodes").document(code).get().await().getString("familyId") ?: return false
+        val batch = db.batch()
+        batch.set(family(fid).collection("joins").document(uid), mapOf("code" to code))
+        batch.update(family(fid), "parentUids", FieldValue.arrayUnion(uid))
+        batch.set(db.collection("users").document(uid), mapOf("familyId" to fid))
+        batch.set(family(fid).collection("members").document(uid), memberMap(parentName, Role.PARENT, 1, null, 1))
+        batch.commit().await()
+        return true
+    }
+
+    // ---------- profiles ----------
+
+    suspend fun addMember(fid: String, name: String, role: Role, colorIndex: Int, avatar: String?, order: Int) {
+        family(fid).collection("members").document().set(memberMap(name, role, colorIndex, avatar, order)).await()
+    }
+
+    suspend fun updateMember(fid: String, id: String, name: String, colorIndex: Int, avatar: String?) {
+        family(fid).collection("members").document(id)
+            .update(mapOf("name" to name, "colorIndex" to colorIndex, "avatar" to avatar)).await()
+    }
+
+    suspend fun setPin(fid: String, memberId: String, pin: String) {
+        family(fid).collection("members").document(memberId)
+            .update("pinHash", Pin.hash(memberId, pin)).await()
+    }
+
+    suspend fun deleteMember(fid: String, id: String) {
+        family(fid).collection("members").document(id).delete().await()
+    }
+
+    private fun memberMap(name: String, role: Role, colorIndex: Int, avatar: String?, order: Int) = mapOf(
+        "name" to name,
+        "role" to if (role == Role.PARENT) "parent" else "kid",
+        "colorIndex" to colorIndex,
+        "avatar" to avatar,
+        "order" to order,
+    )
+
+    // ---------- routine ----------
+
+    suspend fun addTask(fid: String, emoji: String, title: String, detail: String, cents: Long, order: Int) {
+        family(fid).collection("tasks").document().set(
+            mapOf(
+                "title" to title, "detail" to detail, "emoji" to emoji,
+                "routine" to Routines.MORNING, "order" to order, "cents" to cents,
+                "kidIds" to emptyList<String>(),
+            ),
+        ).await()
+    }
+
+    suspend fun deleteTask(fid: String, taskId: String) {
+        family(fid).collection("tasks").document(taskId).delete().await()
+    }
+
+    // ---------- the day ----------
+
+    suspend fun markDone(fid: String, kidId: String, task: Task, date: String) {
+        family(fid).collection("completions").document(Routine.completionId(date, kidId, task.id)).set(
+            mapOf(
+                "taskId" to task.id, "kidId" to kidId, "date" to date, "status" to "pending",
+                "cents" to task.cents, "title" to task.title, "emoji" to task.emoji,
+                "doneAt" to FieldValue.serverTimestamp(),
+            ),
+        ).await()
+    }
+
+    /** Approving pays: the completion flips and a ledger entry is written in one batch. */
+    suspend fun approve(fid: String, items: List<Completion>, byUid: String) {
+        if (items.isEmpty()) return
+        val batch = db.batch()
+        for (c in items) {
+            batch.update(family(fid).collection("completions").document(c.id), "status", "approved")
+            batch.set(
+                family(fid).collection("ledger").document(),
+                mapOf(
+                    "kidId" to c.kidId, "cents" to c.cents, "reason" to c.title,
+                    "completionId" to c.id, "byUid" to byUid, "at" to FieldValue.serverTimestamp(),
+                ),
+            )
+        }
+        batch.commit().await()
+    }
+
+    suspend fun reject(fid: String, c: Completion) {
+        family(fid).collection("completions").document(c.id).update("status", "rejected").await()
+    }
+
+    /** Spending is a negative entry, a bonus a positive one. Nothing is ever edited or deleted. */
+    suspend fun addLedgerEntry(fid: String, kidId: String, cents: Long, reason: String, byUid: String) {
+        family(fid).collection("ledger").document().set(
+            mapOf(
+                "kidId" to kidId, "cents" to cents, "reason" to reason,
+                "byUid" to byUid, "at" to FieldValue.serverTimestamp(),
+            ),
+        ).await()
+    }
+
+    // ---------- plumbing ----------
+
+    private fun <T> docFlow(
+        ref: com.google.firebase.firestore.DocumentReference,
+        map: (DocumentSnapshot?) -> T,
+    ): Flow<T> = callbackFlow {
+        val reg = ref.addSnapshotListener { snap, err ->
+            if (err != null) {
+                Log.w(TAG, "listen ${ref.path} failed", err)
+                return@addSnapshotListener
+            }
+            trySend(map(snap))
+        }
+        awaitClose { reg.remove() }
+    }
+
+    private fun <T> queryFlow(query: Query, map: (DocumentSnapshot) -> T): Flow<List<T>> = callbackFlow {
+        val reg = query.addSnapshotListener { snap, err ->
+            if (err != null) {
+                Log.w(TAG, "query failed", err)
+                return@addSnapshotListener
+            }
+            trySend(snap?.documents?.map(map) ?: emptyList())
+        }
+        awaitClose { reg.remove() }
+    }
+
+    private companion object {
+        const val TAG = "FamilyRepository"
+    }
+}
