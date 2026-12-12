@@ -48,6 +48,7 @@ fun AppRoot(vm: AppViewModel) {
     val screen by vm.screen.collectAsState()
     val busy by vm.busy.collectAsState()
     val message by vm.message.collectAsState()
+    val update by vm.update.collectAsState()
 
     Box(
         Modifier
@@ -99,6 +100,16 @@ fun AppRoot(vm: AppViewModel) {
                     ?.let { ParentScreen(vm, it, family, members, tasks, pending, ledger, rewards, haptics) }
                     ?: GoBack(vm)
             }
+        }
+
+        // Kids' screens stay clean; the update banner shows on the profile picker and parent area.
+        if (uid != null && (screen is Screen.Picker || screen is Screen.Parent)) {
+            UpdateBanner(
+                state = update,
+                vm = vm,
+                haptics = haptics,
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp),
+            )
         }
 
         message?.let { text ->

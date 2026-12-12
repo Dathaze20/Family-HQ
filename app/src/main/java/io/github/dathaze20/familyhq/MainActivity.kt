@@ -32,5 +32,6 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         vm.refreshDay()
+        vm.checkForUpdate()
     }
 }

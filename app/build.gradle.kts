@@ -69,27 +69,30 @@ android {
     }
 
     signingConfigs {
-        getByName("debug") {
-            // Checked in on purpose, like the other apps: a fixed key keeps every CI build
-            // installable over the last one, and its SHA-1 is the fingerprint registered in
-            // Firebase for Google sign-in. Before this repo goes public, releases move to a
-            // private key held in GitHub Secrets.
-            storeFile = file("debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
+        // Releases are signed with a private key that lives only in GitHub Secrets. The release
+        // workflow decodes it to a temp file and passes its path in; nothing about it is in git.
+        // Its SHA-1 is the fingerprint registered in Firebase for Google sign-in.
+        val releaseStore = System.getenv("RELEASE_KEYSTORE_PATH")
+        if (releaseStore != null) {
+            create("release") {
+                storeFile = file(releaseStore)
+                storePassword = System.getenv("RELEASE_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("RELEASE_KEY_ALIAS")
+                keyPassword = System.getenv("RELEASE_KEY_PASSWORD")
+            }
         }
     }
 
     buildTypes {
         debug {
-            // No applicationId suffix: Firebase registered exactly io.github.dathaze20.familyhq
-            // with this key's fingerprint.
+            // Test builds from the Build APK workflow use the runner's throwaway debug key. They
+            // cannot install over the real app and cannot sign in with Google: use releases.
             versionNameSuffix = "-debug"
         }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            // No fallback key. Without the secret there is no signed release, which is the point.
+            signingConfig = signingConfigs.findByName("release")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }

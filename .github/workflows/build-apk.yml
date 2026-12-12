@@ -1,7 +1,8 @@
 name: Build APK
 
-# Builds an installable APK on every push, so the app can be produced without a computer:
-# open the run, download the artifact, install it.
+# Checks every push: unit tests plus a debug build. The debug APK it attaches is a test build
+# signed with a throwaway key; it cannot sign in with Google or install over the real app.
+# Real installs and updates come from releases (see release.yml).
 #
 # Firebase config comes from the GOOGLE_SERVICES_JSON secret. Without it the build still
 # succeeds and the app opens on a "Firebase is not set up yet" screen.
@@ -90,6 +91,6 @@ jobs:
       - name: Upload the APK
         uses: actions/upload-artifact@v4
         with:
-          name: family-hq-apk
+          name: family-hq-test-build
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error

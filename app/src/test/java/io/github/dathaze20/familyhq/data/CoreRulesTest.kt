@@ -128,3 +128,20 @@ class GoalsTest {
         assertEquals(1f, Goals.progress(5000, park), 0.001f)
     }
 }
+
+class UpdateVersionTest {
+    @Test fun tagsBecomeOrderedVersionCodes() {
+        assertEquals(10100, io.github.dathaze20.familyhq.update.UpdateVersion.codeFromTag("v1.1.0"))
+        assertTrue(io.github.dathaze20.familyhq.update.UpdateVersion.isNewer("v1.2.0", 10100))
+        assertFalse(io.github.dathaze20.familyhq.update.UpdateVersion.isNewer("v1.1.0", 10100))
+        assertNull(io.github.dathaze20.familyhq.update.UpdateVersion.codeFromTag("latest"))
+    }
+
+    @Test fun picksTheReleaseApk() {
+        assertEquals(
+            "family-hq-v1.1.0.apk",
+            io.github.dathaze20.familyhq.update.UpdateVersion.pickAsset(listOf("notes.txt", "family-hq-v1.1.0.apk")),
+        )
+        assertNull(io.github.dathaze20.familyhq.update.UpdateVersion.pickAsset(listOf("other.apk")))
+    }
+}

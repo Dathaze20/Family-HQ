@@ -32,6 +32,7 @@ Family HQ takes a different line:
 | **Routine editor** | Add or remove steps and set what each one earns. |
 | **Rewards editor** | Parents add rewards with a real photo and price, see who is saving for what and who can already afford it, and cash a reward in with one tap. |
 | **Two parents, live** | Sign in with Google on each parent's phone. The second parent joins with a 6-character family code. Changes sync instantly. |
+| **Updates itself** | Checks GitHub Releases on its own and offers new versions with a one-tap banner. |
 | **Feels good to use** | Dark, neon control-center look, spring animations, and crisp haptics on every tap. |
 
 ## Coming next
@@ -43,7 +44,7 @@ Family HQ takes a different line:
 - Ready to Go checklist: bag, homework, water, snacks, coat
 - Family drawing board
 - Afternoon routine and homework
-- Home screen widget and in-app updates
+- Home screen widget
 
 ## How it works
 
@@ -66,14 +67,21 @@ families/{fid}/completions/{id}   checked-off steps, pending until approved
 families/{fid}/ledger/{id}        append-only money history
 ```
 
+## Install and updates
+
+Download the newest `family-hq-vX.Y.Z.apk` from [Releases](https://github.com/Dathaze20/Family-HQ/releases/latest) and tap it.
+After that the app keeps itself current: it checks for new releases on its own and shows an
+**Update ready** banner. One tap downloads the update and Android asks to confirm the install.
+
 ## Setting up your own copy
 
 1. Create a Firebase project. Turn on **Authentication → Google** and create a **Firestore** database.
-2. Add an Android app with package `io.github.dathaze20.familyhq` and the SHA-1 of `app/debug.keystore`:
-   `keytool -list -v -keystore app/debug.keystore -storepass android`
-3. Download `google-services.json` and store its contents as the repository secret `GOOGLE_SERVICES_JSON`.
-4. Paste [`firestore.rules`](firestore.rules) into **Firestore → Rules** and publish.
-5. Push. The **Build APK** workflow runs the tests, builds the app and attaches the APK to the run.
+2. Create a release keystore and store it as the secrets `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`,
+   `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD`. Put its SHA-256 in `release.yml` (`EXPECTED_CERT_SHA256`).
+3. Add an Android app in Firebase with package `io.github.dathaze20.familyhq` and your keystore's SHA-1.
+4. Download `google-services.json` and store its contents as the repository secret `GOOGLE_SERVICES_JSON`.
+5. Paste [`firestore.rules`](firestore.rules) into **Firestore → Rules** and publish.
+6. Push a tag like `v1.0.0`. The **Release** workflow tests, builds, signs and publishes the APK.
 
 The config file is never committed. A checkout without it still builds and opens on a setup screen.
 

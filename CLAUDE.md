@@ -44,7 +44,7 @@ sideloaded for now.
 7. Fridge view and shared grocery list.
 8. Family drawing board (idea credited to NetworkChuck's The Burrow; written fresh in Compose).
 9. Afternoon routine, homework, extra paid jobs (feed the cat, clean the closet).
-10. Home screen widget, in-app updater (from Page Wallpaper), backup/export.
+10. Home screen widget, backup/export. (In-app updater: done.)
 11. Voice: "what's next?" and "how much do I have?".
 
 ## Conventions
@@ -55,4 +55,7 @@ sideloaded for now.
 - `firestore.rules` must be updated alongside any new collection, and the owner pastes it into
   the Firebase console.
 - No family members' names, ages or personal details in code, docs or commit messages.
-- Before the repo goes public: move release signing to a private key in GitHub Secrets.
+- Releases: push a tag `vX.Y.Z` (minor and patch under 100). `release.yml` signs with the private
+  key in GitHub Secrets, pins its certificate, and publishes `family-hq-vX.Y.Z.apk`. The app's
+  updater (`update/`) finds it by itself. Never change the signing key: phones would refuse updates.
+- The Build APK workflow's artifact is a throwaway-key test build, not for installing.

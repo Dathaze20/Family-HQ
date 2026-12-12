@@ -600,6 +600,11 @@ private fun FamilyTab(vm: AppViewModel, me: Member, family: Family?, members: Li
             }
         }
         item {
+            OutlinedButton(onClick = { haptics.tap(); vm.checkForUpdate(force = true) }, modifier = Modifier.fillMaxWidth()) {
+                Text("Check for updates · v${vm.versionName}")
+            }
+        }
+        item {
             TextButton(onClick = { vm.signOut(activity) }, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, tint = HQ.TextSecondary)
                 Spacer(Modifier.width(8.dp))

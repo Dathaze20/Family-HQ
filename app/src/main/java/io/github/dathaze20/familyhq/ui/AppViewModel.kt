@@ -16,6 +16,9 @@ import io.github.dathaze20.familyhq.data.Member
 import io.github.dathaze20.familyhq.data.Reward
 import io.github.dathaze20.familyhq.data.Role
 import io.github.dathaze20.familyhq.data.Task
+import io.github.dathaze20.familyhq.update.AppUpdater
+import io.github.dathaze20.familyhq.update.UpdateState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +31,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 /** Where the app is. Kept as plain state rather than a nav library: there are only a few rooms. */
@@ -183,6 +187,71 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         r.addLedgerEntry(f, kidId, cents, reason.trim(), _uid.value ?: "")
     }
 
+    // ---------- updates ----------
+
+    private val updater = AppUpdater(app)
+
+    /** Version shown in the Family section. */
+    val versionName: String = updater.installedVersionName
+
+    private val _update = MutableStateFlow<UpdateState>(UpdateState.Idle)
+    val update: StateFlow<UpdateState> = _update.asStateFlow()
+
+    private var lastCheck = 0L
+
+    /**
+     * Asks GitHub for a newer release, quietly. Called on every resume but only really runs every
+     * few hours, so the banner appears by itself without anyone pressing anything.
+     */
+    fun checkForUpdate(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && now - lastCheck < UPDATE_INTERVAL_MS) return
+        when (_update.value) {
+            is UpdateState.Checking, is UpdateState.Downloading, is UpdateState.Available -> if (!force) return
+            else -> Unit
+        }
+        lastCheck = now
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { updater.check(AppUpdater.GITHUB_REPO) }
+            // A quiet check never shows failures; a parent pressing the button does.
+            _update.value = if (result is UpdateState.Failed && !force) UpdateState.Idle else result
+        }
+    }
+
+    private var found: io.github.dathaze20.familyhq.update.AvailableUpdate? = null
+
+    fun installUpdate() {
+        val available = (_update.value as? UpdateState.Available)?.update ?: found ?: return
+        found = available
+        if (!updater.canInstallPackages()) {
+            _update.value = UpdateState.NeedsInstallPermission
+            updater.openInstallPermissionSettings()
+            return
+        }
+        _update.value = UpdateState.Downloading(0)
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                updater.downloadAndInstall(available) { p -> _update.value = UpdateState.Downloading(p) }
+            }
+            _update.value = if (result is UpdateState.ReadyToInstall) UpdateState.Available(available) else result
+        }
+    }
+
+    /** After the install-permission screen, carry on with the update already found. */
+    fun retryUpdate() {
+        val f = found
+        if (f != null) {
+            _update.value = UpdateState.Available(f)
+            installUpdate()
+        } else {
+            checkForUpdate(force = true)
+        }
+    }
+
+    fun dismissUpdate() {
+        _update.value = UpdateState.Idle
+    }
+
     // ---------- plumbing ----------
 
     private fun work(block: suspend () -> Unit) {
@@ -208,6 +277,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _message.value = e.message ?: "Could not save. Check the connection."
             }
         }
+    }
+
+    private companion object {
+        const val UPDATE_INTERVAL_MS = 3 * 60 * 60 * 1000L
     }
 
     override fun onCleared() {
