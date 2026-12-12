@@ -26,6 +26,8 @@ data class Member(
     val avatar: String?,
     val pinHash: String?,
     val order: Int,
+    /** The reward this kid is saving for, if they picked one. */
+    val goalRewardId: String? = null,
 )
 
 data class Task(
@@ -63,3 +65,14 @@ data class LedgerEntry(
 object Routines {
     const val MORNING = "morning"
 }
+
+/** Something real a kid saves up for: the park, a favorite meal, a store trip. */
+data class Reward(
+    val id: String,
+    val title: String,
+    val emoji: String,
+    val cents: Long,
+    /** Optional small JPEG, base64, like profile pictures. */
+    val photo: String?,
+    val order: Int,
+)

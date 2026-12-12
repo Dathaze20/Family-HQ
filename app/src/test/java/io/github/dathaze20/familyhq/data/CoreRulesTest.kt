@@ -92,3 +92,39 @@ class PinAndCodeTest {
         assertTrue(DefaultRoutine.morning.all { it.cents > 0 })
     }
 }
+
+class GoalsTest {
+    private val park = Reward("p", "Park trip", "🛝", 1000, null, 0)
+    private fun task(id: String, cents: Long) = Task(id, id, "", "⭐", Routines.MORNING, 0, cents, emptyList())
+
+    @Test fun affordableMeansNoPath() {
+        val p = Goals.path(1000, 0, park, listOf(task("a", 25)), 275)
+        assertEquals(0L, p.needCents)
+        assertTrue(p.coveredToday)
+        assertTrue(p.todaySteps.isEmpty())
+    }
+
+    @Test fun pendingMoneyCountsTowardTheGoal() {
+        val p = Goals.path(900, 100, park, emptyList(), 275)
+        assertEquals(0L, p.needCents)
+    }
+
+    @Test fun todayCanCoverASmallGap() {
+        val p = Goals.path(950, 0, park, listOf(task("a", 25), task("b", 50), task("c", 25)), 300)
+        assertEquals(50L, p.needCents)
+        assertTrue(p.coveredToday)
+        assertEquals(listOf("a", "b"), p.todaySteps.map { it.id })
+    }
+
+    @Test fun bigGapCountsMornings() {
+        // Needs $10; today's steps give $1; $9 left at $2.75 a morning is 4 mornings.
+        val p = Goals.path(0, 0, park, listOf(task("a", 50), task("b", 50)), 275)
+        assertFalse(p.coveredToday)
+        assertEquals(4, p.moreMornings)
+    }
+
+    @Test fun progressIsClamped() {
+        assertEquals(0.5f, Goals.progress(500, park), 0.001f)
+        assertEquals(1f, Goals.progress(5000, park), 0.001f)
+    }
+}

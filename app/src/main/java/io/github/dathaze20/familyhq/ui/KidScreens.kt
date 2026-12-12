@@ -47,6 +47,7 @@ import io.github.dathaze20.familyhq.data.Completion
 import io.github.dathaze20.familyhq.data.LedgerEntry
 import io.github.dathaze20.familyhq.data.Member
 import io.github.dathaze20.familyhq.data.Money
+import io.github.dathaze20.familyhq.data.Reward
 import io.github.dathaze20.familyhq.data.Routine
 import io.github.dathaze20.familyhq.data.Routines
 import io.github.dathaze20.familyhq.data.Task
@@ -60,6 +61,7 @@ fun KidHomeScreen(
     todayCompletions: List<Completion>,
     pending: List<Completion>,
     ledger: List<LedgerEntry>,
+    rewards: List<Reward>,
     haptics: Haptics,
 ) {
     BackHandler { vm.go(Screen.Picker) }
@@ -77,7 +79,7 @@ fun KidHomeScreen(
 
     Column(
         Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { haptics.tick(); vm.go(Screen.Picker) }) {
@@ -104,6 +106,13 @@ fun KidHomeScreen(
                 )
             }
         }
+
+        GoalCard(
+            goal = rewards.firstOrNull { it.id == kid.goalRewardId },
+            balanceCents = balance,
+            color = color,
+            haptics = haptics,
+        ) { vm.go(Screen.Goals(kid.id)) }
 
         // Morning mission card with a progress ring.
         Panel(accent = color) {

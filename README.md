@@ -26,16 +26,17 @@ Family HQ takes a different line:
 | **Profile circles** | A "Who's here?" screen of round profile pictures, like a TV streaming app. Kids tap straight in. Parents are protected by a 4-digit PIN. |
 | **Morning Mission** | The routine as one card at a time: emoji, clear instructions, read-aloud button, a huge Done button and a progress ring on the kid's home screen. |
 | **Wallet** | Each kid's balance in real dollars, plus what is still waiting for a parent's OK. |
+| **Goal Board** | Real rewards with a photo and a price: the park, a favorite meal, a store trip. Tap one to see exactly which jobs close the gap today, and how many more mornings it takes. Kids pick a goal and watch the bar fill; switching goals never loses money. |
 | **Approvals** | Every checked-off step lands in the parent's queue. Approve pays it, reject sends it back to do again. |
 | **Spent and Bonus** | Record a purchase or add a bonus. The money history is append-only, so every balance can be traced. |
 | **Routine editor** | Add or remove steps and set what each one earns. |
+| **Rewards editor** | Parents add rewards with a real photo and price, see who is saving for what and who can already afford it, and cash a reward in with one tap. |
 | **Two parents, live** | Sign in with Google on each parent's phone. The second parent joins with a 6-character family code. Changes sync instantly. |
 | **Feels good to use** | Dark, neon control-center look, spring animations, and crisp haptics on every tap. |
 
 ## Coming next
 
 - Photo proof for key steps, taken inside the app only, with an AI pre-check and the parent as the final say
-- Goal Board: reward cards with photos and prices, and the path of jobs that gets you there
 - Family calendar with special school days, days off and holidays
 - Fridge view and shared grocery list
 - Visual weather in the corner that shows the coat and hat when it is cold
@@ -60,6 +61,7 @@ joinCodes/{CODE}                  code -> family
 families/{fid}                    name, join code, parent accounts
 families/{fid}/members/{id}       profile circles
 families/{fid}/tasks/{id}         routine steps
+families/{fid}/rewards/{id}       real things to save for
 families/{fid}/completions/{id}   checked-off steps, pending until approved
 families/{fid}/ledger/{id}        append-only money history
 ```

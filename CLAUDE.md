@@ -32,8 +32,7 @@ sideloaded for now.
 
 ## Roadmap (next phases, in rough order)
 
-1. Goal Board: reward cards with photo and price; tapping one shows the jobs that get you there.
-   Money sits in a wallet; switching goals never loses money.
+1. (Done) Goal Board and parent Rewards section.
 2. Photo proof for key steps (bed made, floor clear, dressed): in-app camera only (no gallery),
    app-stamped time, EXIF as a background second check, optional Gemini pre-check, parent decides.
    Firestore docs, small JPEGs (no paid Storage bucket).

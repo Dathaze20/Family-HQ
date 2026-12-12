@@ -13,6 +13,7 @@ import io.github.dathaze20.familyhq.data.Family
 import io.github.dathaze20.familyhq.data.FamilyRepository
 import io.github.dathaze20.familyhq.data.LedgerEntry
 import io.github.dathaze20.familyhq.data.Member
+import io.github.dathaze20.familyhq.data.Reward
 import io.github.dathaze20.familyhq.data.Role
 import io.github.dathaze20.familyhq.data.Task
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -34,6 +35,7 @@ sealed interface Screen {
     data object Picker : Screen
     data class KidHome(val kidId: String) : Screen
     data class Mission(val kidId: String) : Screen
+    data class Goals(val kidId: String) : Screen
     data class Parent(val memberId: String) : Screen
 }
 
@@ -77,6 +79,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val tasks: StateFlow<List<Task>> = perFamily(emptyList()) { r, f -> r.tasks(f) }
     val pending: StateFlow<List<Completion>> = perFamily(emptyList()) { r, f -> r.pending(f) }
     val ledger: StateFlow<List<LedgerEntry>> = perFamily(emptyList()) { r, f -> r.ledger(f) }
+    val rewards: StateFlow<List<Reward>> = perFamily(emptyList()) { r, f -> r.rewards(f) }
 
     val todayCompletions: StateFlow<List<Completion>> =
         combine(familyId, _today) { fid, day -> fid to day }
@@ -155,6 +158,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteTask(id: String) = familyWork { r, f -> r.deleteTask(f, id) }
 
     fun markDone(kidId: String, task: Task) = familyWork { r, f -> r.markDone(f, kidId, task, _today.value) }
+
+    // ---------- rewards ----------
+
+    fun addReward(emoji: String, title: String, cents: Long, photo: String?) = familyWork { r, f ->
+        r.addReward(f, emoji.ifBlank { "🎁" }, title.trim(), cents, photo, (rewards.value.maxOfOrNull { it.order } ?: -1) + 1)
+    }
+
+    fun addStarterRewards() = familyWork { r, f ->
+        r.addStarterRewards(f, (rewards.value.maxOfOrNull { it.order } ?: -1) + 1)
+    }
+
+    fun deleteReward(id: String) = familyWork { r, f -> r.deleteReward(f, id) }
+
+    fun setGoal(kidId: String, rewardId: String?) = familyWork { r, f -> r.setGoal(f, kidId, rewardId) }
 
     // ---------- money ----------
 

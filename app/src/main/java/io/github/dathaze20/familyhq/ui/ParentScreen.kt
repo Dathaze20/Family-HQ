@@ -8,6 +8,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +36,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Menu
@@ -78,6 +81,7 @@ import io.github.dathaze20.familyhq.data.LedgerEntry
 import io.github.dathaze20.familyhq.data.Member
 import io.github.dathaze20.familyhq.data.Money
 import io.github.dathaze20.familyhq.data.Pin
+import io.github.dathaze20.familyhq.data.Reward
 import io.github.dathaze20.familyhq.data.Role
 import io.github.dathaze20.familyhq.data.Routine
 import io.github.dathaze20.familyhq.data.Routines
@@ -90,6 +94,7 @@ private val sections = listOf(
     Section("Approve", Icons.Filled.TaskAlt),
     Section("Wallets", Icons.Filled.AccountBalanceWallet),
     Section("Routine", Icons.Filled.WbSunny),
+    Section("Rewards", Icons.Filled.CardGiftcard),
     Section("Family", Icons.Filled.Groups),
 )
 
@@ -103,6 +108,7 @@ fun ParentScreen(
     tasks: List<Task>,
     pending: List<Completion>,
     ledger: List<LedgerEntry>,
+    rewards: List<Reward>,
     haptics: Haptics,
 ) {
     var section by rememberSaveable { mutableIntStateOf(0) }
@@ -184,8 +190,9 @@ fun ParentScreen(
             }
             when (section) {
                 0 -> ApproveTab(vm, kids, pending, haptics)
-                1 -> WalletsTab(vm, kids, pending, ledger, haptics)
+                1 -> WalletsTab(vm, kids, pending, ledger, rewards, haptics)
                 2 -> RoutineTab(vm, tasks, haptics)
+                3 -> RewardsTab(vm, kids, rewards, ledger, haptics)
                 else -> FamilyTab(vm, me, family, members, haptics)
             }
         }
@@ -246,6 +253,7 @@ private fun WalletsTab(
     kids: List<Member>,
     pending: List<Completion>,
     ledger: List<LedgerEntry>,
+    rewards: List<Reward>,
     haptics: Haptics,
 ) {
     var entryFor by remember { mutableStateOf<Pair<Member, Boolean>?>(null) } // kid, isSpending
@@ -287,6 +295,7 @@ private fun WalletsTab(
         LedgerDialog(
             title = if (spending) "${kid.name} spent money" else "Bonus for ${kid.name}",
             reasonHint = if (spending) "What for? (Five Below, park snack…)" else "What for?",
+            quickPicks = if (spending) rewards.sortedBy { it.cents } else emptyList(),
             onDismiss = { entryFor = null },
         ) { cents, reason ->
             vm.addLedgerEntry(kid.id, if (spending) -cents else cents, reason)
@@ -297,7 +306,13 @@ private fun WalletsTab(
 }
 
 @Composable
-private fun LedgerDialog(title: String, reasonHint: String, onDismiss: () -> Unit, onSave: (Long, String) -> Unit) {
+private fun LedgerDialog(
+    title: String,
+    reasonHint: String,
+    quickPicks: List<Reward>,
+    onDismiss: () -> Unit,
+    onSave: (Long, String) -> Unit,
+) {
     var amount by remember { mutableStateOf("") }
     var reason by remember { mutableStateOf("") }
     val cents = Money.parse(amount)
@@ -306,6 +321,25 @@ private fun LedgerDialog(title: String, reasonHint: String, onDismiss: () -> Uni
         title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (quickPicks.isNotEmpty()) {
+                    // One tap fills in a reward they cashed in; the amount can still be changed.
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                        quickPicks.forEach { r ->
+                            Text(
+                                "${r.emoji} ${r.title}",
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(HQ.SurfaceRaised)
+                                    .clickable {
+                                        amount = Money.format(r.cents).removePrefix("$")
+                                        reason = r.title
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = amount, onValueChange = { amount = it.take(9) },
                     label = { Text("Amount, like 5 or 2.50") }, singleLine = true,
@@ -400,6 +434,117 @@ private fun TaskDialog(onDismiss: () -> Unit, onSave: (String, String, String, L
         },
         confirmButton = {
             TextButton(enabled = title.isNotBlank() && cents != null, onClick = { onSave(emoji, title, detail, cents ?: 0) }) { Text("Add") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+// ---------------- Rewards ----------------
+
+@Composable
+private fun RewardsTab(vm: AppViewModel, kids: List<Member>, rewards: List<Reward>, ledger: List<LedgerEntry>, haptics: Haptics) {
+    var adding by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<Reward?>(null) }
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            Text(
+                "Real things the kids can save for. They see these on their Goal Board with the jobs that get them there.",
+                color = HQ.TextSecondary,
+            )
+        }
+        items(rewards.sortedBy { it.cents }, key = { it.id }) { r ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(HQ.Surface).padding(10.dp),
+            ) {
+                RewardPicture(r, 52.dp, 12.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(r.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(Money.format(r.cents), color = HQ.Gold, fontWeight = FontWeight.Bold)
+                    val savers = kids.filter { it.goalRewardId == r.id }
+                    val ready = kids.filter { Money.balance(ledger, it.id) >= r.cents }
+                    val note = listOfNotNull(
+                        savers.takeIf { it.isNotEmpty() }?.joinToString { it.name }?.let { "Goal for $it" },
+                        ready.takeIf { it.isNotEmpty() }?.joinToString { it.name }?.let { "$it can afford it" },
+                    ).joinToString(" · ")
+                    if (note.isNotEmpty()) Text(note, color = HQ.TextSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                IconButton(onClick = { haptics.tick(); deleting = r }) { Icon(Icons.Filled.Delete, contentDescription = "Remove", tint = HQ.TextSecondary) }
+            }
+        }
+        item {
+            OutlinedButton(onClick = { haptics.tap(); adding = true }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Filled.Add, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Add a reward")
+            }
+        }
+        if (rewards.isEmpty()) {
+            item {
+                TextButton(onClick = { haptics.tap(); vm.addStarterRewards() }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Add starters: park, favorite food, Five Below")
+                }
+            }
+        }
+    }
+
+    if (adding) {
+        NewRewardDialog(haptics = haptics, onDismiss = { adding = false }) { emoji, title, cents, photo ->
+            vm.addReward(emoji, title, cents, photo)
+            haptics.success()
+            adding = false
+        }
+    }
+    deleting?.let { r ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Remove \"${r.title}\"?") },
+            text = { Text("Kids saving for it go back to picking a goal. Their money stays.") },
+            confirmButton = { TextButton(onClick = { vm.deleteReward(r.id); deleting = null }) { Text("Remove", color = HQ.Red) } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Keep") } },
+        )
+    }
+}
+
+@Composable
+private fun NewRewardDialog(haptics: Haptics, onDismiss: () -> Unit, onSave: (String, String, Long, String?) -> Unit) {
+    val context = LocalContext.current
+    var emoji by remember { mutableStateOf("🎁") }
+    var title by remember { mutableStateOf("") }
+    var amount by remember { mutableStateOf("") }
+    var photo by remember { mutableStateOf<String?>(null) }
+    val cents = Money.parse(amount)
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) encodeAvatar(context, uri, side = 480)?.let { photo = it }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("New reward") },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.clickable {
+                    haptics.tap()
+                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }) {
+                    RewardPicture(Reward("new", title, emoji.ifBlank { "🎁" }, 0, photo, 0), 96.dp, 20.dp)
+                }
+                Text("Tap to add a real photo of it", color = HQ.TextSecondary, style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(
+                    value = title, onValueChange = { title = it.take(30) }, label = { Text("What is it? (Park trip)") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(value = emoji, onValueChange = { emoji = it.take(4) }, label = { Text("Emoji") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(
+                        value = amount, onValueChange = { amount = it.take(7) }, label = { Text("Costs") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1.4f),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = title.isNotBlank() && cents != null && cents > 0, onClick = { onSave(emoji, title, cents ?: 0, photo) }) { Text("Add") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )

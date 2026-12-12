@@ -21,6 +21,7 @@ import kotlinx.coroutines.tasks.await
  *   families/{fid}/joins/{uid}       { code }        proof a parent knew the code
  *   families/{fid}/members/{id}      profile circle
  *   families/{fid}/tasks/{id}        routine step
+ *   families/{fid}/rewards/{id}      something real to save for
  *   families/{fid}/completions/{id}  a checked-off step, pending until a parent approves
  *   families/{fid}/ledger/{id}       append-only money record; a balance is its sum
  *
@@ -53,6 +54,18 @@ class FamilyRepository(private val db: FirebaseFirestore) {
             colorIndex = (d.getLong("colorIndex") ?: 0L).toInt(),
             avatar = d.getString("avatar"),
             pinHash = d.getString("pinHash"),
+            order = (d.getLong("order") ?: 0L).toInt(),
+            goalRewardId = d.getString("goalRewardId"),
+        )
+    }
+
+    fun rewards(fid: String): Flow<List<Reward>> = queryFlow(family(fid).collection("rewards")) { d ->
+        Reward(
+            id = d.id,
+            title = d.getString("title") ?: "",
+            emoji = d.getString("emoji") ?: "🎁",
+            cents = d.getLong("cents") ?: 0L,
+            photo = d.getString("photo"),
             order = (d.getLong("order") ?: 0L).toInt(),
         )
     }
@@ -130,6 +143,12 @@ class FamilyRepository(private val db: FirebaseFirestore) {
                 ),
             )
         }
+        Goals.starterRewards.forEachIndexed { i, (emoji, title, cents) ->
+            batch.set(
+                family(fid).collection("rewards").document(),
+                mapOf("title" to title, "emoji" to emoji, "cents" to cents, "photo" to null, "order" to i),
+            )
+        }
         batch.commit().await()
         return fid
     }
@@ -175,6 +194,34 @@ class FamilyRepository(private val db: FirebaseFirestore) {
         "avatar" to avatar,
         "order" to order,
     )
+
+    // ---------- rewards ----------
+
+    suspend fun addReward(fid: String, emoji: String, title: String, cents: Long, photo: String?, order: Int) {
+        family(fid).collection("rewards").document().set(
+            mapOf("title" to title, "emoji" to emoji, "cents" to cents, "photo" to photo, "order" to order),
+        ).await()
+    }
+
+    suspend fun addStarterRewards(fid: String, startOrder: Int) {
+        val batch = db.batch()
+        Goals.starterRewards.forEachIndexed { i, (emoji, title, cents) ->
+            batch.set(
+                family(fid).collection("rewards").document(),
+                mapOf("title" to title, "emoji" to emoji, "cents" to cents, "photo" to null, "order" to startOrder + i),
+            )
+        }
+        batch.commit().await()
+    }
+
+    suspend fun deleteReward(fid: String, id: String) {
+        family(fid).collection("rewards").document(id).delete().await()
+    }
+
+    /** null clears the goal. */
+    suspend fun setGoal(fid: String, kidId: String, rewardId: String?) {
+        family(fid).collection("members").document(kidId).update("goalRewardId", rewardId).await()
+    }
 
     // ---------- routine ----------
 

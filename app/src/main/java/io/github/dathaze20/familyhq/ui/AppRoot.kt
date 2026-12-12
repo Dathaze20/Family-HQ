@@ -21,7 +21,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import io.github.dathaze20.familyhq.data.Money
 import io.github.dathaze20.familyhq.data.Role
+import io.github.dathaze20.familyhq.data.Routine
+import io.github.dathaze20.familyhq.data.Routines
 import kotlinx.coroutines.delay
 
 /** Decides which room the app is in. */
@@ -39,6 +42,7 @@ fun AppRoot(vm: AppViewModel) {
     val tasks by vm.tasks.collectAsState()
     val pending by vm.pending.collectAsState()
     val ledger by vm.ledger.collectAsState()
+    val rewards by vm.rewards.collectAsState()
     val todayCompletions by vm.todayCompletions.collectAsState()
     val today by vm.today.collectAsState()
     val screen by vm.screen.collectAsState()
@@ -66,15 +70,33 @@ fun AppRoot(vm: AppViewModel) {
                 Screen.Picker -> PickerScreen(vm, members, family?.name ?: "", haptics)
 
                 is Screen.KidHome -> members.firstOrNull { it.id == s.kidId && it.role == Role.KID }
-                    ?.let { KidHomeScreen(vm, it, tasks, today, todayCompletions, pending, ledger, haptics) }
+                    ?.let { KidHomeScreen(vm, it, tasks, today, todayCompletions, pending, ledger, rewards, haptics) }
                     ?: GoBack(vm)
 
                 is Screen.Mission -> members.firstOrNull { it.id == s.kidId && it.role == Role.KID }
                     ?.let { MissionScreen(vm, it, tasks, today, todayCompletions, haptics, speaker) }
                     ?: GoBack(vm)
 
+                is Screen.Goals -> members.firstOrNull { it.id == s.kidId && it.role == Role.KID }
+                    ?.let { kid ->
+                        val mine = Routine.tasksFor(kid.id, tasks, Routines.MORNING)
+                        val done = Routine.doneTaskIds(kid.id, today, todayCompletions)
+                        GoalBoardScreen(
+                            vm = vm,
+                            kid = kid,
+                            rewards = rewards,
+                            balanceCents = Money.balance(ledger, kid.id),
+                            pendingCents = Routine.pendingCents(kid.id, pending),
+                            remainingToday = mine.filter { it.id !in done },
+                            dailyCents = mine.sumOf { it.cents },
+                            haptics = haptics,
+                            speaker = speaker,
+                        )
+                    }
+                    ?: GoBack(vm)
+
                 is Screen.Parent -> members.firstOrNull { it.id == s.memberId && it.role == Role.PARENT }
-                    ?.let { ParentScreen(vm, it, family, members, tasks, pending, ledger, haptics) }
+                    ?.let { ParentScreen(vm, it, family, members, tasks, pending, ledger, rewards, haptics) }
                     ?: GoBack(vm)
             }
         }
