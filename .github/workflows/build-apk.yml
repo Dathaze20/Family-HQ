@@ -39,9 +39,15 @@ jobs:
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then
             printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
-            python3 -c "import json; d=json.load(open('app/google-services.json')); \
-              ids=[c['client_info']['android_client_info']['package_name'] for c in d['client']]; \
-              print('::notice::Firebase project', d['project_info']['project_id'], 'apps', ids)"
+            python3 - <<'PY'
+          import json
+          d = json.load(open('app/google-services.json'))
+          ids = [c['client_info']['android_client_info']['package_name'] for c in d['client']]
+          web = any(o.get('client_type') == 3 for c in d['client'] for o in c.get('oauth_client', []))
+          print('::notice::Firebase project', d['project_info']['project_id'], 'apps', ids)
+          if not web:
+              print('::warning::No web client in google-services.json. Enable Google sign-in in Firebase Authentication, then download the file again and update the secret.')
+          PY
           else
             echo "::warning::GOOGLE_SERVICES_JSON secret is not set; this APK will not connect to Firebase."
           fi
