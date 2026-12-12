@@ -2,6 +2,16 @@ package io.github.dathaze20.familyhq.ui
 
 import android.app.Activity
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -87,51 +97,74 @@ fun SignInScreen(vm: AppViewModel, haptics: Haptics, busy: Boolean) {
 
 @Composable
 fun FamilySetupScreen(vm: AppViewModel, haptics: Haptics, busy: Boolean) {
+    var joining by rememberSaveable { mutableStateOf(false) }
     var familyName by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf("") }
+    // One card at a time behind a two-way switch, so the whole screen fits without scrolling.
     Column(
         Modifier
             .fillMaxSize()
             .statusBarsPadding()
+            .navigationBarsPadding()
+            .imePadding()
             .verticalScroll(rememberScrollState())
-            .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+            .padding(horizontal = 24.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically),
     ) {
-        Spacer(Modifier.height(24.dp))
         Text("Set up your family", style = MaterialTheme.typography.headlineMedium)
-
-        Panel(accent = HQ.Violet) {
-            Text("Start a new family", style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.height(4.dp))
-            Text("You get a starter morning routine you can change later.", color = HQ.TextSecondary)
-            Spacer(Modifier.height(14.dp))
-            OutlinedTextField(
-                value = familyName,
-                onValueChange = { familyName = it.take(40) },
-                label = { Text("Family name") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(14.dp))
-            GlowButton("Create family", HQ.Sweep, haptics, enabled = !busy) { vm.createFamily(familyName) }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(HQ.Surface)
+                .padding(4.dp),
+        ) {
+            listOf("New family" to false, "Join a family" to true).forEach { (label, isJoin) ->
+                val selected = joining == isJoin
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (selected) (if (isJoin) HQ.sweep(HQ.Cyan) else HQ.Sweep) else Brush.linearGradient(listOf(HQ.Surface, HQ.Surface)))
+                        .clickable { haptics.tick(); joining = isJoin }
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(label, style = MaterialTheme.typography.labelLarge, color = if (selected) Color.White else HQ.TextSecondary)
+                }
+            }
         }
 
-        Panel(accent = HQ.Cyan) {
-            Text("Join your family", style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.height(4.dp))
-            Text("Already set up on the other parent's phone? Enter the code from its Family tab.", color = HQ.TextSecondary)
-            Spacer(Modifier.height(14.dp))
-            OutlinedTextField(
-                value = code,
-                onValueChange = { code = it.uppercase().take(6) },
-                label = { Text("6-character code") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(14.dp))
-            GlowButton("Join", HQ.sweep(HQ.Cyan), haptics, enabled = !busy && code.length == 6) { vm.joinFamily(code) }
+        if (!joining) {
+            Panel(accent = HQ.Violet) {
+                Text("Start with a ready-made morning routine. You can change every step later.", color = HQ.TextSecondary)
+                Spacer(Modifier.height(14.dp))
+                OutlinedTextField(
+                    value = familyName,
+                    onValueChange = { familyName = it.take(40) },
+                    label = { Text("Family name") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(14.dp))
+                GlowButton("Create family", HQ.Sweep, haptics, enabled = !busy) { vm.createFamily(familyName) }
+            }
+        } else {
+            Panel(accent = HQ.Cyan) {
+                Text("Enter the code shown in the Family section on the other parent's phone.", color = HQ.TextSecondary)
+                Spacer(Modifier.height(14.dp))
+                OutlinedTextField(
+                    value = code,
+                    onValueChange = { code = it.uppercase().take(6) },
+                    label = { Text("6-character code") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(14.dp))
+                GlowButton("Join", HQ.sweep(HQ.Cyan), haptics, enabled = !busy && code.length == 6) { vm.joinFamily(code) }
+            }
         }
     }
 }

@@ -49,7 +49,7 @@ fun PickerScreen(vm: AppViewModel, members: List<Member>, familyName: String, ha
         Text(familyName.uppercase(), style = MaterialTheme.typography.labelSmall, color = HQ.TextSecondary)
         Spacer(Modifier.height(6.dp))
         Text(greeting() + ". Who's here?", style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(40.dp))
+        Spacer(Modifier.height(28.dp))
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally),
@@ -70,7 +70,7 @@ fun PickerScreen(vm: AppViewModel, members: List<Member>, familyName: String, ha
         if (members.none { it.role == Role.KID }) {
             Spacer(Modifier.height(36.dp))
             Text(
-                "Tap your own circle, then add the kids from the Family tab.",
+                "Tap your circle, then open Menu → Family to add the kids.",
                 color = HQ.TextSecondary,
                 textAlign = TextAlign.Center,
             )
@@ -103,14 +103,14 @@ private fun ProfileCircle(m: Member, haptics: Haptics, onClick: () -> Unit) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .width(128.dp)
+            .width(112.dp)
             .scale(scale)
             .clickable(interactionSource = interaction, indication = null) {
                 haptics.tap()
                 onClick()
             },
     ) {
-        Avatar(m.name, m.avatar, HQ.profileColor(m.colorIndex), size = 120.dp)
+        Avatar(m.name, m.avatar, HQ.profileColor(m.colorIndex), size = 104.dp)
         Spacer(Modifier.height(10.dp))
         Text(m.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (m.role == Role.PARENT) {

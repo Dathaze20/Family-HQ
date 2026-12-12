@@ -16,6 +16,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.github.dathaze20.familyhq.data.Role
@@ -42,7 +45,18 @@ fun AppRoot(vm: AppViewModel) {
     val busy by vm.busy.collectAsState()
     val message by vm.message.collectAsState()
 
-    Box(Modifier.fillMaxSize().background(HQ.Ground)) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(HQ.Ground)
+            .background(
+                Brush.radialGradient(
+                    listOf(HQ.Violet.copy(alpha = 0.22f), Color.Transparent),
+                    center = Offset(0f, 0f),
+                    radius = 1400f,
+                ),
+            ),
+    ) {
         when {
             !vm.firebaseReady -> FirebaseMissingScreen()
             uid == null -> SignInScreen(vm, haptics, busy)

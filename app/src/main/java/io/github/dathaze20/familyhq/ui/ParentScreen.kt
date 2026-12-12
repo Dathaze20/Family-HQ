@@ -28,21 +28,29 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.SwitchAccount
+import androidx.compose.material.icons.filled.TaskAlt
+import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,11 +58,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -72,9 +82,18 @@ import io.github.dathaze20.familyhq.data.Role
 import io.github.dathaze20.familyhq.data.Routine
 import io.github.dathaze20.familyhq.data.Routines
 import io.github.dathaze20.familyhq.data.Task
+import kotlinx.coroutines.launch
 
-private val tabs = listOf("Approve", "Wallets", "Routine", "Family")
+private data class Section(val label: String, val icon: ImageVector)
 
+private val sections = listOf(
+    Section("Approve", Icons.Filled.TaskAlt),
+    Section("Wallets", Icons.Filled.AccountBalanceWallet),
+    Section("Routine", Icons.Filled.WbSunny),
+    Section("Family", Icons.Filled.Groups),
+)
+
+/** Parent controls: a menu at the top left, like the other apps, and one section on screen. */
 @Composable
 fun ParentScreen(
     vm: AppViewModel,
@@ -86,36 +105,89 @@ fun ParentScreen(
     ledger: List<LedgerEntry>,
     haptics: Haptics,
 ) {
-    BackHandler { vm.go(Screen.Picker) }
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var section by rememberSaveable { mutableIntStateOf(0) }
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    BackHandler {
+        if (drawer.isOpen) scope.launch { drawer.close() } else vm.go(Screen.Picker)
+    }
     val kids = members.filter { it.role == Role.KID }.sortedBy { it.order }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            IconButton(onClick = { haptics.tick(); vm.go(Screen.Picker) }) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Switch profile")
-            }
-            Avatar(me.name, me.avatar, HQ.profileColor(me.colorIndex), size = 44.dp, ring = 2.dp)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(me.name, style = MaterialTheme.typography.titleLarge)
-                Text("Parent controls", color = HQ.TextSecondary, style = MaterialTheme.typography.bodySmall)
-            }
-        }
-        TabRow(selectedTabIndex = tab, containerColor = HQ.Ground) {
-            tabs.forEachIndexed { i, label ->
-                Tab(
-                    selected = tab == i,
-                    onClick = { haptics.tick(); tab = i },
-                    text = { Text(if (i == 0 && pending.isNotEmpty()) "$label (${pending.size})" else label) },
+    ModalNavigationDrawer(
+        drawerState = drawer,
+        drawerContent = {
+            ModalDrawerSheet(drawerContainerColor = HQ.Surface, drawerContentColor = HQ.TextPrimary) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(20.dp)) {
+                    Avatar(me.name, me.avatar, HQ.profileColor(me.colorIndex), size = 52.dp, ring = 3.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text(me.name, style = MaterialTheme.typography.titleLarge)
+                        Text(family?.name ?: "", color = HQ.TextSecondary, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                sections.forEachIndexed { i, sec ->
+                    NavigationDrawerItem(
+                        label = { Text(sec.label) },
+                        icon = { Icon(sec.icon, contentDescription = null) },
+                        badge = {
+                            if (i == 0 && pending.isNotEmpty()) {
+                                Text("${pending.size}", color = HQ.Gold, fontWeight = FontWeight.Bold)
+                            }
+                        },
+                        selected = section == i,
+                        onClick = {
+                            haptics.tick()
+                            section = i
+                            scope.launch { drawer.close() }
+                        },
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                NavigationDrawerItem(
+                    label = { Text("Switch profile") },
+                    icon = { Icon(Icons.Filled.SwitchAccount, contentDescription = null) },
+                    selected = false,
+                    onClick = { haptics.tick(); vm.go(Screen.Picker) },
+                    modifier = Modifier.padding(horizontal = 12.dp),
                 )
             }
-        }
-        when (tab) {
-            0 -> ApproveTab(vm, kids, pending, haptics)
-            1 -> WalletsTab(vm, kids, pending, ledger, haptics)
-            2 -> RoutineTab(vm, tasks, haptics)
-            else -> FamilyTab(vm, me, family, members, haptics)
+        },
+    ) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            ) {
+                IconButton(onClick = { haptics.tick(); scope.launch { drawer.open() } }) {
+                    Icon(Icons.Filled.Menu, contentDescription = "Menu")
+                }
+                Text(
+                    sections[section].label,
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.weight(1f).padding(start = 4.dp),
+                )
+                if (pending.isNotEmpty() && section != 0) {
+                    Text(
+                        "${pending.size} to approve",
+                        color = HQ.Gold,
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable { haptics.tick(); section = 0 }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
+                Box(Modifier.clickable { haptics.tick(); vm.go(Screen.Picker) }.padding(6.dp)) {
+                    Avatar(me.name, me.avatar, HQ.profileColor(me.colorIndex), size = 38.dp, ring = 2.dp)
+                }
+            }
+            when (section) {
+                0 -> ApproveTab(vm, kids, pending, haptics)
+                1 -> WalletsTab(vm, kids, pending, ledger, haptics)
+                2 -> RoutineTab(vm, tasks, haptics)
+                else -> FamilyTab(vm, me, family, members, haptics)
+            }
         }
     }
 }
@@ -178,7 +250,7 @@ private fun WalletsTab(
 ) {
     var entryFor by remember { mutableStateOf<Pair<Member, Boolean>?>(null) } // kid, isSpending
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (kids.isEmpty()) item { EmptyNote("Add the kids in the Family tab first.") }
+        if (kids.isEmpty()) item { EmptyNote("Add the kids from Menu → Family first.") }
         items(kids, key = { it.id }) { kid ->
             val color = HQ.profileColor(kid.colorIndex)
             Panel(accent = color) {
@@ -264,15 +336,14 @@ private fun RoutineTab(vm: AppViewModel, tasks: List<Task>, haptics: Haptics) {
         items(morning, key = { it.id }) { t ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(HQ.Surface).padding(12.dp),
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(HQ.Surface).padding(horizontal = 12.dp, vertical = 10.dp),
             ) {
-                Text(t.emoji, fontSize = 28.sp)
+                Text(t.emoji, fontSize = 24.sp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(t.title, style = MaterialTheme.typography.titleMedium)
-                    if (t.detail.isNotBlank()) Text(t.detail, color = HQ.TextSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(t.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(Money.format(t.cents), color = HQ.Green, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
                 }
-                Text(Money.format(t.cents), color = HQ.Green, fontWeight = FontWeight.Bold)
                 IconButton(onClick = { haptics.tick(); deleting = t }) { Icon(Icons.Filled.Delete, contentDescription = "Remove", tint = HQ.TextSecondary) }
             }
         }
