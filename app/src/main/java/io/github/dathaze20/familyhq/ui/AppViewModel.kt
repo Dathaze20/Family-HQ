@@ -64,7 +64,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     val firebaseReady = FamilyHqApp.firebaseReady
 
-    private val repo: FamilyRepository? = if (firebaseReady) FamilyRepository(FirebaseFirestore.getInstance()) else null
+    private val repo: FamilyRepository? =
+        if (firebaseReady) {
+            FamilyRepository(FirebaseFirestore.getInstance()) { e ->
+                // Say it once, plainly, instead of quietly showing old numbers.
+                if (_message.value == null) _message.value = listenErrorText(e)
+            }
+        } else {
+            null
+        }
     private val auth: FirebaseAuth? = if (firebaseReady) FirebaseAuth.getInstance() else null
 
     private val _uid = MutableStateFlow(auth?.currentUser?.uid)
@@ -79,9 +87,39 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _today = MutableStateFlow(LocalDate.now().toString())
     val today: StateFlow<String> = _today.asStateFlow()
 
-    /** Called on every resume so a phone left on overnight rolls over to the new day. */
+    /** Called on every resume, every minute, and before each check-off, so midnight always rolls over. */
     fun refreshDay() {
-        _today.value = LocalDate.now().toString()
+        val d = LocalDate.now().toString()
+        if (_today.value != d) _today.value = d
+    }
+
+    init {
+        viewModelScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(60_000)
+                refreshDay()
+            }
+        }
+    }
+
+    // ---------- connection ----------
+
+    private val _online = MutableStateFlow(true)
+
+    /** False while the phone has no internet. Changes still save and sync when it's back. */
+    val online: StateFlow<Boolean> = _online.asStateFlow()
+
+    init {
+        val cm = app.getSystemService(android.net.ConnectivityManager::class.java)
+        if (cm != null) {
+            _online.value = cm.activeNetwork != null
+            runCatching {
+                cm.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: android.net.Network) { _online.value = true }
+                    override fun onLost(network: android.net.Network) { _online.value = cm.activeNetwork != null && cm.activeNetwork != network }
+                })
+            }
+        }
     }
 
     /** null = still loading, "" = signed in but in no family yet. */
@@ -95,7 +133,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }.stateIn(viewModelScope, SharingStarted.Eagerly, empty)
 
     val family: StateFlow<Family?> = perFamily(null) { r, f -> r.familyFlow(f) }
-    val members: StateFlow<List<Member>> = perFamily(emptyList()) { r, f -> r.members(f) }
+    /** Everyone, including archived profiles (shown only in Family, for restoring). */
+    val allMembers: StateFlow<List<Member>> = perFamily(emptyList()) { r, f -> r.members(f) }
+    val members: StateFlow<List<Member>> = allMembers.map { all -> all.filter { !it.archived } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val tasks: StateFlow<List<Task>> = perFamily(emptyList()) { r, f -> r.tasks(f) }
     val pending: StateFlow<List<Completion>> = perFamily(emptyList()) { r, f -> r.pending(f) }
     val ledger: StateFlow<List<LedgerEntry>> = perFamily(emptyList()) { r, f -> r.ledger(f) }
@@ -214,7 +255,40 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         r.updateMember(f, id, name.trim(), colorIndex, avatar)
     }
 
-    fun deleteMember(id: String) = familyWork { r, f -> r.deleteMember(f, id) }
+    fun archiveMember(id: String, archived: Boolean = true) = familyWork { r, f -> r.setArchived(f, id, archived) }
+
+    fun newJoinCode() = familyWork { r, f ->
+        r.newJoinCode(f, family.value?.joinCode ?: "")
+        _message.value = "New family code made. The old one no longer works."
+    }
+
+    fun removeParent(uid: String) = familyWork { r, f ->
+        r.removeParent(f, uid, family.value?.joinCode ?: "")
+        _message.value = "Removed. They can't see the family anymore, and the family code changed."
+    }
+
+    // ---------- PIN lockout ----------
+
+    /** Milliseconds until the PIN pad unlocks again, 0 if open. */
+    fun pinLockedFor(): Long = (prefs.getLong(KEY_PIN_LOCK, 0) - System.currentTimeMillis()).coerceAtLeast(0)
+
+    /** Five wrong PINs lock the pad for 30 seconds, then twice as long each time after that. */
+    fun pinResult(ok: Boolean) {
+        if (ok) {
+            prefs.edit().putInt(KEY_PIN_FAILS, 0).putInt(KEY_PIN_LOCKS, 0).apply()
+            return
+        }
+        val fails = prefs.getInt(KEY_PIN_FAILS, 0) + 1
+        if (fails >= 5) {
+            val locks = prefs.getInt(KEY_PIN_LOCKS, 0)
+            val wait = 30_000L shl locks.coerceAtMost(6)
+            prefs.edit().putInt(KEY_PIN_FAILS, 0).putInt(KEY_PIN_LOCKS, locks + 1)
+                .putLong(KEY_PIN_LOCK, System.currentTimeMillis() + wait).apply()
+            _message.value = "Too many tries. Locked for ${wait / 1000} seconds."
+        } else {
+            prefs.edit().putInt(KEY_PIN_FAILS, fails).apply()
+        }
+    }
 
     fun setPin(memberId: String, pin: String) = familyWork { r, f ->
         r.setPin(f, memberId, pin)
@@ -223,10 +297,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- routine ----------
 
-    fun addTask(routine: String, emoji: String, title: String, detail: String, cents: Long, needsPhoto: Boolean) =
+    fun addTask(routine: String, emoji: String, title: String, detail: String, cents: Long, needsPhoto: Boolean, kidIds: List<String>) =
         familyWork { r, f ->
-            r.addTask(f, routine, emoji.ifBlank { "⭐" }, title.trim(), detail.trim(), cents, needsPhoto, nextOrder())
+            r.addTask(f, routine, emoji.ifBlank { "⭐" }, title.trim(), detail.trim(), cents, needsPhoto, kidIds, nextOrder())
         }
+
+    fun updateTask(id: String, emoji: String, title: String, detail: String, cents: Long, needsPhoto: Boolean, kidIds: List<String>) =
+        familyWork { r, f -> r.updateTask(f, id, emoji.ifBlank { "⭐" }, title.trim(), detail.trim(), cents, needsPhoto, kidIds) }
 
     private fun nextOrder() = (tasks.value.maxOfOrNull { it.order } ?: -1) + 1
 
@@ -239,7 +316,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteTask(id: String) = familyWork { r, f -> r.deleteTask(f, id) }
 
     fun markDone(kidId: String, task: Task, proof: PhotoProof? = null) =
-        familyWork { r, f -> r.markDone(f, kidId, task, _today.value, proof) }
+        familyWork { r, f ->
+            refreshDay()
+            r.markDone(f, kidId, task, _today.value, proof)
+        }
 
     fun undo(kidId: String, task: Task) = familyWork { r, f -> r.undo(f, kidId, task, _today.value) }
 
@@ -295,7 +375,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- money ----------
 
-    fun approve(items: List<Completion>) = familyWork { r, f -> r.approve(f, items, _uid.value ?: "") }
+    /** [onPaid] runs only after the payment is really saved, so the celebration never lies. */
+    fun approve(items: List<Completion>, onPaid: () -> Unit = {}) = familyWork { r, f ->
+        r.approve(f, items, _uid.value ?: "")
+        onPaid()
+    }
 
     fun reject(c: Completion) = familyWork { r, f -> r.reject(f, c) }
 
@@ -411,6 +495,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         const val DAY_MS = 24 * 60 * 60 * 1000L
         const val KEY_DISMISSED = "update_dismissed_version"
         const val KEY_DISMISSED_AT = "update_dismissed_at"
+        const val KEY_PIN_FAILS = "pin_fails"
+        const val KEY_PIN_LOCKS = "pin_locks"
+        const val KEY_PIN_LOCK = "pin_locked_until"
+
+        fun listenErrorText(e: Exception): String {
+            val m = e.message ?: ""
+            return when {
+                "PERMISSION_DENIED" in m || "permission" in m.lowercase() ->
+                    "Firebase blocked part of the app. Publish the newest firestore.rules in the Firebase console."
+                else -> "Lost the connection to the family data. It will catch up when it can."
+            }
+        }
     }
 
     override fun onCleared() {

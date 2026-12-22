@@ -27,7 +27,11 @@ import kotlinx.coroutines.tasks.await
  *
  * See firestore.rules for who may read and write each one.
  */
-class FamilyRepository(private val db: FirebaseFirestore) {
+class FamilyRepository(
+    private val db: FirebaseFirestore,
+    /** Told about any live listener that fails, so the screen can say so instead of going stale. */
+    private val onListenError: (Exception) -> Unit = {},
+) {
 
     private fun family(fid: String) = db.collection("families").document(fid)
 
@@ -59,6 +63,7 @@ class FamilyRepository(private val db: FirebaseFirestore) {
             pinHash = d.getString("pinHash"),
             order = (d.getLong("order") ?: 0L).toInt(),
             goalRewardId = d.getString("goalRewardId"),
+            archived = d.getBoolean("archived") ?: false,
         )
     }
 
@@ -137,6 +142,7 @@ class FamilyRepository(private val db: FirebaseFirestore) {
             kidId = d.getString("kidId") ?: "",
             cents = d.getLong("cents") ?: 0L,
             reason = d.getString("reason") ?: "",
+            at = d.getTimestamp("at", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.toDate()?.time ?: 0L,
         )
     }
 
@@ -178,14 +184,15 @@ class FamilyRepository(private val db: FirebaseFirestore) {
         batch.set(db.collection("joinCodes").document(code), mapOf("familyId" to fid))
         batch.set(db.collection("users").document(uid), mapOf("familyId" to fid))
         batch.set(family(fid).collection("members").document(uid), memberMap(parentName, Role.PARENT, 0, null, 0))
+        var order = 0
         Routines.all.forEach { r ->
             DefaultRoutine.forRoutine(r).forEachIndexed { i, s ->
-                batch.set(family(fid).collection("tasks").document(), seedMap(s, r, i))
+                batch.set(family(fid).collection("tasks").document(starterId(r, i)), seedMap(s, r, order++))
             }
         }
-        Kitchen.starters.forEach { (emoji, name, place) ->
+        Kitchen.starters.forEachIndexed { i, (emoji, name, place) ->
             batch.set(
-                family(fid).collection("kitchen").document(),
+                family(fid).collection("kitchen").document(starterId(KITCHEN, i)),
                 mapOf("name" to name, "emoji" to emoji, "place" to place, "stock" to Stock.FULL.name),
             )
         }
@@ -229,8 +236,35 @@ class FamilyRepository(private val db: FirebaseFirestore) {
             .update("pinHash", Pin.hash(memberId, pin)).await()
     }
 
-    suspend fun deleteMember(fid: String, id: String) {
-        family(fid).collection("members").document(id).delete().await()
+    /** Archive, never delete: the kid's money history stays attached and can be restored. */
+    suspend fun setArchived(fid: String, id: String, archived: Boolean) {
+        family(fid).collection("members").document(id).update("archived", archived).await()
+    }
+
+    /** A new family code. The old one stops working at once. */
+    suspend fun newJoinCode(fid: String, oldCode: String): String {
+        val code = JoinCode.generate()
+        val batch = db.batch()
+        if (oldCode.isNotEmpty()) batch.delete(db.collection("joinCodes").document(oldCode))
+        batch.set(db.collection("joinCodes").document(code), mapOf("familyId" to fid))
+        batch.update(family(fid), "joinCode", code)
+        batch.commit().await()
+        return code
+    }
+
+    /**
+     * Takes away another parent's access: off the parent list, their profile and join proof gone,
+     * and a new family code so they can't simply join again.
+     */
+    suspend fun removeParent(fid: String, uid: String, oldCode: String) {
+        val code = JoinCode.generate()
+        val batch = db.batch()
+        batch.update(family(fid), mapOf("parentUids" to FieldValue.arrayRemove(uid), "joinCode" to code))
+        batch.delete(family(fid).collection("members").document(uid))
+        batch.delete(family(fid).collection("joins").document(uid))
+        if (oldCode.isNotEmpty()) batch.delete(db.collection("joinCodes").document(oldCode))
+        batch.set(db.collection("joinCodes").document(code), mapOf("familyId" to fid))
+        batch.commit().await()
     }
 
     private fun memberMap(name: String, role: Role, colorIndex: Int, avatar: String?, order: Int) = mapOf(
@@ -279,13 +313,26 @@ class FamilyRepository(private val db: FirebaseFirestore) {
 
     suspend fun addTask(
         fid: String, routine: String, emoji: String, title: String, detail: String,
-        cents: Long, needsPhoto: Boolean, order: Int,
+        cents: Long, needsPhoto: Boolean, kidIds: List<String>, order: Int,
     ) {
         family(fid).collection("tasks").document().set(
             mapOf(
                 "title" to title, "detail" to detail, "emoji" to emoji,
                 "routine" to routine, "order" to order, "cents" to cents,
-                "kidIds" to emptyList<String>(), "needsPhoto" to needsPhoto,
+                "kidIds" to kidIds, "needsPhoto" to needsPhoto,
+            ),
+        ).await()
+    }
+
+    /** Edits a step in place. Money already earned from it is untouched. */
+    suspend fun updateTask(
+        fid: String, id: String, emoji: String, title: String, detail: String,
+        cents: Long, needsPhoto: Boolean, kidIds: List<String>,
+    ) {
+        family(fid).collection("tasks").document(id).update(
+            mapOf(
+                "title" to title, "detail" to detail, "emoji" to emoji,
+                "cents" to cents, "needsPhoto" to needsPhoto, "kidIds" to kidIds,
             ),
         ).await()
     }
@@ -294,7 +341,7 @@ class FamilyRepository(private val db: FirebaseFirestore) {
     suspend fun addRoutineStarters(fid: String, routine: String, startOrder: Int) {
         val batch = db.batch()
         DefaultRoutine.forRoutine(routine).forEachIndexed { i, s ->
-            batch.set(family(fid).collection("tasks").document(), seedMap(s, routine, startOrder + i))
+            batch.set(family(fid).collection("tasks").document(starterId(routine, i)), seedMap(s, routine, startOrder + i))
         }
         batch.commit().await()
     }
@@ -329,7 +376,10 @@ class FamilyRepository(private val db: FirebaseFirestore) {
             val batch = db.batch()
             for (r in routines) {
                 if (r !in have) {
-                    DefaultRoutine.forRoutine(r).forEach { seed -> batch.set(family(fid).collection("tasks").document(), seedMap(seed, r, order++)) }
+                    // Fixed ids: two phones doing this at once write the same documents, not twins.
+                    DefaultRoutine.forRoutine(r).forEachIndexed { i, seed ->
+                        batch.set(family(fid).collection("tasks").document(starterId(r, i)), seedMap(seed, r, order++))
+                    }
                 }
             }
             batch.update(family(fid), "seeded", FieldValue.arrayUnion(*routines.toTypedArray()))
@@ -338,9 +388,9 @@ class FamilyRepository(private val db: FirebaseFirestore) {
         if (KITCHEN in missing) {
             val batch = db.batch()
             if (family(fid).collection("kitchen").limit(1).get().await().isEmpty) {
-                Kitchen.starters.forEach { (emoji, name, place) ->
+                Kitchen.starters.forEachIndexed { i, (emoji, name, place) ->
                     batch.set(
-                        family(fid).collection("kitchen").document(),
+                        family(fid).collection("kitchen").document(starterId(KITCHEN, i)),
                         mapOf("name" to name, "emoji" to emoji, "place" to place, "stock" to Stock.FULL.name),
                     )
                 }
@@ -378,9 +428,9 @@ class FamilyRepository(private val db: FirebaseFirestore) {
 
     suspend fun addKitchenStarters(fid: String) {
         val batch = db.batch()
-        Kitchen.starters.forEach { (emoji, name, place) ->
+        Kitchen.starters.forEachIndexed { i, (emoji, name, place) ->
             batch.set(
-                family(fid).collection("kitchen").document(),
+                family(fid).collection("kitchen").document(starterId(KITCHEN, i)),
                 mapOf("name" to name, "emoji" to emoji, "place" to place, "stock" to Stock.FULL.name),
             )
         }
@@ -435,20 +485,29 @@ class FamilyRepository(private val db: FirebaseFirestore) {
     // ---------- the day ----------
 
     /**
-     * A step that pays, or has a photo, waits for a parent. A free checklist item (Ready to Go)
-     * is simply done: nothing to approve.
+     * Ready to Go items are simply done: nothing to approve, nothing paid. Every other step waits
+     * for a parent. A step already waiting or approved is never overwritten (a stale phone can't
+     * turn an approved step back into a pending one); a rejected one can be sent again.
      */
     suspend fun markDone(fid: String, kidId: String, task: Task, date: String, proof: PhotoProof?) {
-        val needsOk = task.cents > 0 || proof != null
-        family(fid).collection("completions").document(Routine.completionId(date, kidId, task.id)).set(
-            mapOf(
-                "taskId" to task.id, "kidId" to kidId, "date" to date,
-                "status" to if (needsOk) "pending" else "approved",
-                "cents" to task.cents, "title" to task.title, "emoji" to task.emoji,
-                "photo" to proof?.jpegBase64, "photoTakenAt" to proof?.takenAt, "photoExifTime" to proof?.exifTime,
-                "doneAt" to FieldValue.serverTimestamp(),
-            ),
-        ).await()
+        val ref = family(fid).collection("completions").document(Routine.completionId(date, kidId, task.id))
+        val free = task.routine == Routines.READY && task.cents == 0L && proof == null
+        db.runTransaction { tx ->
+            val now = tx.get(ref)
+            val status = now.getString("status")
+            if (now.exists() && status != "rejected") return@runTransaction null
+            tx.set(
+                ref,
+                mapOf(
+                    "taskId" to task.id, "kidId" to kidId, "date" to date,
+                    "status" to if (free) "approved" else "pending",
+                    "cents" to if (free) 0L else task.cents, "title" to task.title, "emoji" to task.emoji,
+                    "photo" to proof?.jpegBase64, "photoTakenAt" to proof?.takenAt, "photoExifTime" to proof?.exifTime,
+                    "doneAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+            null
+        }.await()
     }
 
     /** Un-checks a free checklist item. */
@@ -465,15 +524,16 @@ class FamilyRepository(private val db: FirebaseFirestore) {
     suspend fun approve(fid: String, items: List<Completion>, byUid: String) {
         if (items.isEmpty()) return
         db.runTransaction { tx ->
-            val refs = items.map { family(fid).collection("completions").document(it.id) }
-            val stillPending = refs.zip(items).filter { (ref, _) -> tx.get(ref).getString("status") == "pending" }
-            for ((ref, c) in stillPending) {
-                tx.update(ref, mapOf("status" to "approved", "photo" to FieldValue.delete()))
+            // Amount, kid and title come from the stored check-off, not from what this screen loaded.
+            val snaps = items.map { tx.get(family(fid).collection("completions").document(it.id)) }
+            for (snap in snaps.filter { it.getString("status") == "pending" }) {
+                tx.update(snap.reference, mapOf("status" to "approved", "photo" to FieldValue.delete()))
                 tx.set(
-                    family(fid).collection("ledger").document(Routine.paymentId(c.id)),
+                    family(fid).collection("ledger").document(Routine.paymentId(snap.id)),
                     mapOf(
-                        "kidId" to c.kidId, "cents" to c.cents, "reason" to c.title,
-                        "completionId" to c.id, "byUid" to byUid, "at" to FieldValue.serverTimestamp(),
+                        "kidId" to (snap.getString("kidId") ?: ""), "cents" to (snap.getLong("cents") ?: 0L),
+                        "reason" to (snap.getString("title") ?: "").take(80),
+                        "completionId" to snap.id, "byUid" to byUid, "at" to FieldValue.serverTimestamp(),
                     ),
                 )
             }
@@ -481,16 +541,22 @@ class FamilyRepository(private val db: FirebaseFirestore) {
         }.await()
     }
 
+    /** Only a step still waiting can be sent back; an approved one stays approved. */
     suspend fun reject(fid: String, c: Completion) {
-        family(fid).collection("completions").document(c.id)
-            .update(mapOf("status" to "rejected", "photo" to FieldValue.delete())).await()
+        val ref = family(fid).collection("completions").document(c.id)
+        db.runTransaction { tx ->
+            if (tx.get(ref).getString("status") == "pending") {
+                tx.update(ref, mapOf("status" to "rejected", "photo" to FieldValue.delete()))
+            }
+            null
+        }.await()
     }
 
     /** Spending is a negative entry, a bonus a positive one. Nothing is ever edited or deleted. */
     suspend fun addLedgerEntry(fid: String, kidId: String, cents: Long, reason: String, byUid: String) {
         family(fid).collection("ledger").document().set(
             mapOf(
-                "kidId" to kidId, "cents" to cents, "reason" to reason,
+                "kidId" to kidId, "cents" to cents, "reason" to reason.take(80),
                 "byUid" to byUid, "at" to FieldValue.serverTimestamp(),
             ),
         ).await()
@@ -505,6 +571,7 @@ class FamilyRepository(private val db: FirebaseFirestore) {
         val reg = ref.addSnapshotListener { snap, err ->
             if (err != null) {
                 Log.w(TAG, "listen ${ref.path} failed", err)
+                onListenError(err)
                 return@addSnapshotListener
             }
             trySend(map(snap))
@@ -516,6 +583,7 @@ class FamilyRepository(private val db: FirebaseFirestore) {
         val reg = query.addSnapshotListener { snap, err ->
             if (err != null) {
                 Log.w(TAG, "query failed", err)
+                onListenError(err)
                 return@addSnapshotListener
             }
             trySend(snap?.documents?.map(map) ?: emptyList())
@@ -527,6 +595,7 @@ class FamilyRepository(private val db: FirebaseFirestore) {
         const val TAG = "FamilyRepository"
         const val MAX_STROKES = 600L
         const val KITCHEN = "kitchen"
+        fun starterId(group: String, i: Int) = "starter_${group}_$i"
         val SEEDABLE = Routines.all + KITCHEN
     }
 }

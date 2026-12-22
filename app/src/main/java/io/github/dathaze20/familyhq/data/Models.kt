@@ -32,6 +32,8 @@ data class Member(
     val order: Int,
     /** The reward this kid is saving for, if they picked one. */
     val goalRewardId: String? = null,
+    /** Removed profiles are archived, never deleted, so their money history is never orphaned. */
+    val archived: Boolean = false,
 )
 
 data class Task(
@@ -74,6 +76,8 @@ data class LedgerEntry(
     val kidId: String,
     val cents: Long,
     val reason: String,
+    /** When it was recorded (server time, milliseconds). 0 if not known yet. */
+    val at: Long = 0,
 )
 
 object Routines {

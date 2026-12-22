@@ -37,12 +37,20 @@ object Money {
         val c = a % 100
         val dollars = if (d == 1L) "1 dollar" else "$d dollars"
         val cs = if (c == 1L) "1 cent" else "$c cents"
-        return when {
+        val words = when {
             d == 0L -> cs
             c == 0L -> dollars
             else -> "$dollars and $cs"
         }
+        return if (cents < 0) "minus $words" else words
     }
+
+    /** Newest first. Entries still waiting for the server's time sort to the top. */
+    fun history(entries: List<LedgerEntry>, kidId: String): List<LedgerEntry> =
+        entries.filter { it.kidId == kidId }.sortedByDescending { if (it.at == 0L) Long.MAX_VALUE else it.at }
+
+    /** A spend can't take a wallet below zero. */
+    fun canSpend(balanceCents: Long, spendCents: Long): Boolean = spendCents in 1..balanceCents
 
     fun balance(entries: List<LedgerEntry>, kidId: String): Long =
         entries.filter { it.kidId == kidId }.sumOf { it.cents }

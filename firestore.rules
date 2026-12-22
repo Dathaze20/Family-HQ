@@ -37,7 +37,10 @@ service cloud.firestore {
       allow list: if false;
       allow create: if signedIn()
         && request.auth.uid in getAfter(familyPath(request.resource.data.familyId)).data.parentUids;
-      allow update, delete: if false;
+      // A parent can retire the family's old code when making a new one.
+      allow delete: if signedIn()
+        && request.auth.uid in get(familyPath(resource.data.familyId)).data.parentUids;
+      allow update: if false;
     }
 
     match /families/{fid} {
@@ -62,18 +65,66 @@ service cloud.firestore {
         allow create: if signedIn() && request.auth.uid == uid
           && request.resource.data.code == get(familyPath(fid)).data.joinCode;
         allow read: if isParent(fid);
+        allow update: if false;
+        // Removing a parent also removes their proof, so it can't be reused to rejoin.
+        allow delete: if isParent(fid);
+      }
+
+      // Money. Entries are only ever added. Each must name a real profile, carry a sane whole-cent
+      // amount, record the parent who made it and the server's time. A payment for a check-off has
+      // the fixed id pay_<check-off id> (so it can exist only once) and must match a check-off that
+      // becomes approved in the same write, with the same kid and amount.
+      match /ledger/{entry} {
+        function completion() {
+          return getAfter(/databases/$(database)/documents/families/$(fid)/completions/$(request.resource.data.completionId)).data;
+        }
+        allow read: if isParent(fid);
+        allow create: if isParentAfter(fid)
+          && request.resource.data.keys().hasOnly(['kidId', 'cents', 'reason', 'completionId', 'byUid', 'at'])
+          && request.resource.data.kidId is string
+          && exists(/databases/$(database)/documents/families/$(fid)/members/$(request.resource.data.kidId))
+          && request.resource.data.cents is int
+          && request.resource.data.cents >= -1000000 && request.resource.data.cents <= 1000000
+          && request.resource.data.reason is string && request.resource.data.reason.size() <= 80
+          && request.resource.data.byUid == request.auth.uid
+          && request.resource.data.at == request.time
+          && (
+            !('completionId' in request.resource.data)
+            || (
+              entry == 'pay_' + request.resource.data.completionId
+              && completion().status == 'approved'
+              && completion().kidId == request.resource.data.kidId
+              && completion().cents == request.resource.data.cents
+            )
+          );
         allow update, delete: if false;
       }
 
-      match /ledger/{entry} {
+      // Check-offs. Waiting -> approved (only together with its payment) or rejected; rejected ->
+      // waiting again. Approved is final. A free Ready to Go item may be created already approved,
+      // and only those can be un-checked.
+      match /completions/{cid} {
+        function payment() {
+          return path('/databases/' + database + '/documents/families/' + fid + '/ledger/pay_' + cid);
+        }
         allow read: if isParent(fid);
-        allow create: if isParentAfter(fid);
-        allow update, delete: if false;
+        allow create: if isParentAfter(fid)
+          && (request.resource.data.status == 'pending'
+            || (request.resource.data.status == 'approved' && request.resource.data.cents == 0));
+        allow update: if isParentAfter(fid)
+          && resource.data.status != 'approved'
+          && (
+            (resource.data.status == 'pending' && request.resource.data.status == 'approved' && existsAfter(payment()))
+            || (resource.data.status == 'pending' && request.resource.data.status == 'rejected')
+            || (resource.data.status == 'rejected' && request.resource.data.status == 'pending')
+          );
+        allow delete: if isParent(fid)
+          && resource.data.status == 'approved' && resource.data.cents == 0 && !exists(payment());
       }
 
       match /{sub}/{doc} {
         allow read: if isParent(fid);
-        allow write: if isParentAfter(fid) && sub in ['members', 'tasks', 'completions', 'rewards', 'events', 'kitchen', 'grocery', 'strokes'];
+        allow write: if isParentAfter(fid) && sub in ['members', 'tasks', 'rewards', 'events', 'kitchen', 'grocery', 'strokes'];
       }
     }
   }
