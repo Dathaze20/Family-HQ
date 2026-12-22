@@ -90,6 +90,8 @@ class FamilyRepository(
             kidIds = (d.get("kidIds") as? List<*>)?.filterIsInstance<String>() ?: emptyList(),
             needsPhoto = d.getBoolean("needsPhoto") ?: false,
             example = d.getString("example"),
+            voice = d.getString("voice"),
+            days = d.getString("days") ?: Days.ALL,
         )
     }
 
@@ -101,6 +103,7 @@ class FamilyRepository(
             emoji = d.getString("emoji") ?: "📅",
             kind = runCatching { EventKind.valueOf(d.getString("kind") ?: "") }.getOrDefault(EventKind.FAMILY),
             time = d.getString("time") ?: "",
+            until = d.getString("until") ?: "",
         )
     }
 
@@ -308,18 +311,18 @@ class FamilyRepository(
     private fun seedMap(s: DefaultRoutine.Seed, routine: String, order: Int) = mapOf(
         "title" to s.title, "detail" to s.detail, "emoji" to s.emoji,
         "routine" to routine, "order" to order, "cents" to s.cents,
-        "kidIds" to emptyList<String>(), "needsPhoto" to s.photo,
+        "kidIds" to emptyList<String>(), "needsPhoto" to s.photo, "days" to s.days,
     )
 
     suspend fun addTask(
         fid: String, routine: String, emoji: String, title: String, detail: String,
-        cents: Long, needsPhoto: Boolean, kidIds: List<String>, order: Int,
+        cents: Long, needsPhoto: Boolean, kidIds: List<String>, days: String, order: Int,
     ) {
         family(fid).collection("tasks").document().set(
             mapOf(
                 "title" to title, "detail" to detail, "emoji" to emoji,
                 "routine" to routine, "order" to order, "cents" to cents,
-                "kidIds" to kidIds, "needsPhoto" to needsPhoto,
+                "kidIds" to kidIds, "needsPhoto" to needsPhoto, "days" to days,
             ),
         ).await()
     }
@@ -327,12 +330,12 @@ class FamilyRepository(
     /** Edits a step in place. Money already earned from it is untouched. */
     suspend fun updateTask(
         fid: String, id: String, emoji: String, title: String, detail: String,
-        cents: Long, needsPhoto: Boolean, kidIds: List<String>,
+        cents: Long, needsPhoto: Boolean, kidIds: List<String>, days: String,
     ) {
         family(fid).collection("tasks").document(id).update(
             mapOf(
                 "title" to title, "detail" to detail, "emoji" to emoji,
-                "cents" to cents, "needsPhoto" to needsPhoto, "kidIds" to kidIds,
+                "cents" to cents, "needsPhoto" to needsPhoto, "kidIds" to kidIds, "days" to days,
             ),
         ).await()
     }
@@ -344,6 +347,11 @@ class FamilyRepository(
             batch.set(family(fid).collection("tasks").document(starterId(routine, i)), seedMap(s, routine, startOrder + i))
         }
         batch.commit().await()
+    }
+
+    /** A parent's recorded voice for a step; null removes it. */
+    suspend fun setTaskVoice(fid: String, taskId: String, aacBase64: String?) {
+        family(fid).collection("tasks").document(taskId).update("voice", aacBase64).await()
     }
 
     /** null removes the example picture. */
@@ -368,7 +376,7 @@ class FamilyRepository(
         if (missing.isEmpty()) return
         // Routines first, kitchen on its own: if the kitchen rules aren't published yet, the
         // routines still go in.
-        val routines = missing.filter { it != KITCHEN }
+        val routines = missing.filter { it in Routines.all }
         if (routines.isNotEmpty()) {
             val tasks = family(fid).collection("tasks").get().await().documents
             val have = tasks.mapNotNull { it.getString("routine") }.toSet()
@@ -383,6 +391,18 @@ class FamilyRepository(
                 }
             }
             batch.update(family(fid), "seeded", FieldValue.arrayUnion(*routines.toTypedArray()))
+            batch.commit().await()
+        }
+        if (DAYS_V1 in missing) {
+            // Older families' starter steps learn which days they belong to (homework only on
+            // school days, and so on), matched by their starter title. Edited steps keep theirs.
+            val seeds = Routines.all.flatMap { r -> DefaultRoutine.forRoutine(r).map { (r to it.title) to it.days } }.toMap()
+            val batch = db.batch()
+            family(fid).collection("tasks").get().await().documents.forEach { d ->
+                val days = seeds[(d.getString("routine") ?: "") to (d.getString("title") ?: "")]
+                if (d.getString("days") == null && days != null && days != Days.ALL) batch.update(d.reference, "days", days)
+            }
+            batch.update(family(fid), "seeded", FieldValue.arrayUnion(DAYS_V1))
             batch.commit().await()
         }
         if (KITCHEN in missing) {
@@ -408,9 +428,9 @@ class FamilyRepository(
 
     // ---------- calendar ----------
 
-    suspend fun addEvent(fid: String, title: String, date: String, time: String, emoji: String, kind: EventKind) {
+    suspend fun addEvent(fid: String, title: String, date: String, time: String, emoji: String, kind: EventKind, until: String) {
         family(fid).collection("events").document().set(
-            mapOf("title" to title, "date" to date, "time" to time, "emoji" to emoji, "kind" to kind.name),
+            mapOf("title" to title, "date" to date, "time" to time, "emoji" to emoji, "kind" to kind.name, "until" to until),
         ).await()
     }
 
@@ -491,7 +511,7 @@ class FamilyRepository(
      */
     suspend fun markDone(fid: String, kidId: String, task: Task, date: String, proof: PhotoProof?) {
         val ref = family(fid).collection("completions").document(Routine.completionId(date, kidId, task.id))
-        val free = task.routine == Routines.READY && task.cents == 0L && proof == null
+        val free = Routines.isFree(task.routine) && task.cents == 0L && proof == null
         db.runTransaction { tx ->
             val now = tx.get(ref)
             val status = now.getString("status")
@@ -596,6 +616,7 @@ class FamilyRepository(
         const val MAX_STROKES = 600L
         const val KITCHEN = "kitchen"
         fun starterId(group: String, i: Int) = "starter_${group}_$i"
-        val SEEDABLE = Routines.all + KITCHEN
+        const val DAYS_V1 = "days1"
+        val SEEDABLE = Routines.all + KITCHEN + DAYS_V1
     }
 }

@@ -68,10 +68,16 @@ object Calendar {
         (events + Holidays.forYear(today.year) + Holidays.forYear(today.year + 1))
             .sortedWith(compareBy({ it.date }, { it.kind != EventKind.HOLIDAY }, { it.time }))
 
+    /** Still coming or still going on (a break that started last week counts until it ends). */
     fun upcoming(all: List<FamilyEvent>, today: LocalDate, count: Int): List<FamilyEvent> =
-        all.filter { it.date >= today.toString() }.take(count)
+        all.filter { it.until.ifEmpty { it.date } >= today.toString() }.take(count)
 
-    fun on(all: List<FamilyEvent>, day: LocalDate): List<FamilyEvent> = all.filter { it.date == day.toString() }
+    fun covers(e: FamilyEvent, day: LocalDate): Boolean {
+        val d = day.toString()
+        return d >= e.date && d <= e.until.ifEmpty { e.date }
+    }
+
+    fun on(all: List<FamilyEvent>, day: LocalDate): List<FamilyEvent> = all.filter { covers(it, day) }
 
     /** "Today", "Tomorrow", "In 5 days", "Saturday"... for kids reading a countdown. */
     fun whenLabel(date: String, today: LocalDate): String {
@@ -94,6 +100,29 @@ object Calendar {
         val cells: List<LocalDate?> = List(lead) { null } + days
         return cells.chunked(7).map { row -> row + List(7 - row.size) { null } }
     }
+}
+
+/**
+ * Is there school today? Weekends, the usual school-closing holidays, and any "Day off" on the
+ * family calendar (one day or a whole break, like winter break) mean no school.
+ */
+object SchoolDays {
+
+    private val closedHolidays = setOf(
+        "New Year's Day", "Martin Luther King Jr. Day", "Presidents' Day", "Memorial Day", "Juneteenth",
+        "Fourth of July", "Labor Day", "Thanksgiving", "Christmas Eve", "Christmas", "New Year's Eve",
+    )
+
+    /** Why there's no school today, or null if there is school. */
+    fun reasonOff(day: LocalDate, familyEvents: List<FamilyEvent>): String? {
+        val all = familyEvents + Holidays.forYear(day.year)
+        all.firstOrNull { it.kind == EventKind.DAY_OFF && Calendar.covers(it, day) }?.let { return it.title }
+        all.firstOrNull { it.kind == EventKind.HOLIDAY && it.title in closedHolidays && Calendar.covers(it, day) }?.let { return it.title }
+        if (day.dayOfWeek == java.time.DayOfWeek.SATURDAY || day.dayOfWeek == java.time.DayOfWeek.SUNDAY) return "Weekend"
+        return null
+    }
+
+    fun isSchoolDay(day: LocalDate, familyEvents: List<FamilyEvent>): Boolean = reasonOff(day, familyEvents) == null
 }
 
 /** What the weather means for getting dressed. No numbers for the kids: pictures and clothes. */

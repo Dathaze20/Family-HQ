@@ -5,9 +5,12 @@ import java.security.MessageDigest
 /** Pure rules for a kid's day. No Android, no Firebase. */
 object Routine {
 
-    fun tasksFor(kidId: String, tasks: List<Task>, routine: String): List<Task> =
-        tasks.filter { it.routine == routine && (it.kidIds.isEmpty() || kidId in it.kidIds) }
-            .sortedWith(compareBy({ it.order }, { it.title }))
+    /** [schoolDay] null shows every step; true or false keeps only the steps for that kind of day. */
+    fun tasksFor(kidId: String, tasks: List<Task>, routine: String, schoolDay: Boolean? = null): List<Task> =
+        tasks.filter {
+            it.routine == routine && (it.kidIds.isEmpty() || kidId in it.kidIds) &&
+                (schoolDay == null || Days.fits(it.days, schoolDay))
+        }.sortedWith(compareBy({ it.order }, { it.title }))
 
     /** Same id for the same kid, task and day, so a double tap can never pay twice. */
     fun completionId(date: String, kidId: String, taskId: String): String = "${date}_${kidId}_$taskId"
@@ -31,14 +34,18 @@ object Routine {
     private val COLD_GEAR = listOf("coat", "hat", "glove", "scarf", "boots")
 
     /** Steps still to do today across every paid routine, morning first. */
-    fun paidRemaining(kidId: String, tasks: List<Task>, done: Set<String>): List<Task> =
+    fun paidRemaining(kidId: String, tasks: List<Task>, done: Set<String>, schoolDay: Boolean? = null): List<Task> =
         listOf(Routines.MORNING, Routines.AFTERNOON, Routines.JOBS)
-            .flatMap { tasksFor(kidId, tasks, it) }
+            .flatMap { tasksFor(kidId, tasks, it, schoolDay) }
             .filter { it.id !in done && it.cents > 0 }
 
     /** Which routine the kid home puts first: morning until noon, then afternoon. */
-    fun nowRoutine(hour: Int, morningLeft: Int): String =
-        if (hour < 12 && morningLeft > 0) Routines.MORNING else if (hour < 12) Routines.READY else Routines.AFTERNOON
+    fun nowRoutine(hour: Int, morningLeft: Int, schoolDay: Boolean = true): String = when {
+        hour < 12 && morningLeft > 0 -> Routines.MORNING
+        !schoolDay -> Routines.FUN
+        hour < 12 -> Routines.READY
+        else -> Routines.AFTERNOON
+    }
 
     fun pendingCents(kidId: String, completions: List<Completion>): Long =
         completions.filter { it.kidId == kidId && it.status == CompletionStatus.PENDING }.sumOf { it.cents }

@@ -145,3 +145,35 @@ class PaymentIdTest {
         assertEquals(Routine.paymentId(c), Routine.paymentId(Routine.completionId("2026-12-22", "kid", "bed")))
     }
 }
+
+class SchoolDaysTest {
+    private val brk = FamilyEvent("b", "Winter break", "2026-12-24", "❄️", EventKind.DAY_OFF, until = "2027-01-02")
+
+    @Test fun weekdaysAreSchoolDays() = assertTrue(SchoolDays.isSchoolDay(LocalDate.of(2026, 12, 22), emptyList()))
+
+    @Test fun weekendsAndClosingHolidaysAreNot() {
+        assertEquals("Weekend", SchoolDays.reasonOff(LocalDate.of(2026, 12, 26), emptyList()))
+        assertEquals("Christmas", SchoolDays.reasonOff(LocalDate.of(2026, 12, 25), emptyList()))
+        assertTrue(SchoolDays.isSchoolDay(LocalDate.of(2026, 10, 30), emptyList())) // the day before Halloween
+    }
+
+    @Test fun aBreakCoversEveryDayInIt() {
+        assertEquals("Winter break", SchoolDays.reasonOff(LocalDate.of(2026, 12, 29), listOf(brk)))
+        assertTrue(SchoolDays.isSchoolDay(LocalDate.of(2027, 1, 4), listOf(brk)))
+        assertEquals(listOf("Winter break"), Calendar.on(listOf(brk), LocalDate.of(2026, 12, 30)).map { it.title })
+    }
+
+    @Test fun stepsFollowTheDay() {
+        fun t(id: String, days: String) = Task(id, id, "", "", Routines.AFTERNOON, 0, 25, emptyList(), days = days)
+        val list = listOf(t("homework", Days.SCHOOL), t("snack", Days.ALL), t("sled", Days.HOME))
+        assertEquals(listOf("homework", "snack"), Routine.tasksFor("k", list, Routines.AFTERNOON, schoolDay = true).map { it.id })
+        assertEquals(listOf("sled", "snack"), Routine.tasksFor("k", list, Routines.AFTERNOON, schoolDay = false).map { it.id }.sorted())
+        assertEquals(3, Routine.tasksFor("k", list, Routines.AFTERNOON).size)
+    }
+
+    @Test fun noSchoolAfternoonsAreForFun() {
+        assertEquals(Routines.FUN, Routine.nowRoutine(14, 0, schoolDay = false))
+        assertEquals(Routines.MORNING, Routine.nowRoutine(8, 3, schoolDay = false))
+        assertEquals(Routines.AFTERNOON, Routine.nowRoutine(15, 0, schoolDay = true))
+    }
+}

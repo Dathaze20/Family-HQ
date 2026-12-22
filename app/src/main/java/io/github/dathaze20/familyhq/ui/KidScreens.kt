@@ -100,6 +100,7 @@ fun KidHomeScreen(
     rewards: List<Reward>,
     weather: Weather?,
     events: List<FamilyEvent>,
+    schoolDay: Boolean,
     haptics: Haptics,
     speaker: Speaker,
 ) {
@@ -109,7 +110,7 @@ fun KidHomeScreen(
     val day = LocalDate.parse(today)
     val done = Routine.doneTaskIds(kid.id, today, todayCompletions)
     fun list(r: String): List<Task> {
-        val all = Routine.tasksFor(kid.id, tasks, r)
+        val all = Routine.tasksFor(kid.id, tasks, r, schoolDay)
         return if (r == Routines.READY) Routine.readyFor(all, weather?.lowF) else all
     }
     fun count(r: String) = list(r).let { l -> l.count { it.id in done } to l.size }
@@ -117,7 +118,8 @@ fun KidHomeScreen(
     val balance = Money.balance(ledger, kid.id)
     val waiting = Routine.pendingCents(kid.id, pending)
     val goal = rewards.firstOrNull { it.id == kid.goalRewardId }
-    val now = Routine.nowRoutine(LocalTime.now().hour, count(Routines.MORNING).let { it.second - it.first })
+    val now = Routine.nowRoutine(LocalTime.now().hour, count(Routines.MORNING).let { it.second - it.first }, schoolDay)
+    val offReason = if (schoolDay) null else io.github.dathaze20.familyhq.data.SchoolDays.reasonOff(day, events)
     val calendar = remember(events, today) { Calendar.merged(events, day) }
     val nextEvent = Calendar.upcoming(calendar, day, 1).firstOrNull()
 
@@ -253,9 +255,18 @@ fun KidHomeScreen(
     val (aD, aT) = count(Routines.AFTERNOON)
     val jobsLeft = list(Routines.JOBS).filter { it.id !in done }.sumOf { it.cents }
     val (rD, rT) = count(Routines.READY)
+    val (fD, fT) = count(Routines.FUN)
+    // No school: the afternoon slot becomes fun ideas instead of more chores.
+    val secondTile: @Composable (Modifier) -> Unit = { m ->
+        if (schoolDay) {
+            Tile("📚", "Afternoon", "$aD/$aT", color, haptics, m, glow = now == Routines.AFTERNOON && aD < aT) { vm.go(Screen.Mission(kid.id, Routines.AFTERNOON)) }
+        } else {
+            Tile("🎉", "Fun", if (fD > 0) "$fD done" else "$fT ideas", HQ.Pink, haptics, m, glow = now == Routines.FUN) { vm.go(Screen.Mission(kid.id, Routines.FUN)) }
+        }
+    }
     val tiles: List<@Composable (Modifier) -> Unit> = listOf(
         { m -> Tile("🌅", "Morning", "$mD/$mT", color, haptics, m, glow = now == Routines.MORNING && mD < mT) { vm.go(Screen.Mission(kid.id, Routines.MORNING)) } },
-        { m -> Tile("📚", "Afternoon", "$aD/$aT", color, haptics, m, glow = now == Routines.AFTERNOON && aD < aT) { vm.go(Screen.Mission(kid.id, Routines.AFTERNOON)) } },
+        secondTile,
         { m -> Tile("💪", "Jobs", if (jobsLeft > 0) "+${Money.format(jobsLeft)}" else "Done", HQ.Green, haptics, m) { vm.go(Screen.Mission(kid.id, Routines.JOBS)) } },
         { m -> Tile("🎒", "Ready", "$rD/$rT", HQ.Cyan, haptics, m, glow = now == Routines.READY && rD < rT) { vm.go(Screen.Mission(kid.id, Routines.READY)) } },
         { m -> Tile("🗓️", "Calendar", nextEvent?.let { Calendar.whenLabel(it.date, day) }, HQ.Violet, haptics, m) { vm.go(Screen.Calendar(here, parent = false)) } },
@@ -293,7 +304,7 @@ fun KidHomeScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     header()
-                    HolidayBanner(day, Modifier.align(Alignment.CenterHorizontally))
+                    DayBanner(day, offReason, Modifier.align(Alignment.CenterHorizontally))
                     wallet(Modifier)
                     nowCard()
                 }
@@ -302,7 +313,7 @@ fun KidHomeScreen(
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 header()
-                if (tall) HolidayBanner(day, Modifier.align(Alignment.CenterHorizontally))
+                if (tall || offReason != null) DayBanner(day, offReason, Modifier.align(Alignment.CenterHorizontally))
                 wallet(Modifier)
                 nowCard()
                 grid(Modifier.weight(1f), 3)
@@ -346,12 +357,13 @@ fun MissionScreen(
     today: String,
     todayCompletions: List<Completion>,
     weather: Weather?,
+    schoolDay: Boolean,
     haptics: Haptics,
     speaker: Speaker,
 ) {
     BackHandler { vm.go(Screen.KidHome(kid.id)) }
     val color = HQ.profileColor(kid.colorIndex)
-    val all = Routine.tasksFor(kid.id, tasks, routine)
+    val all = Routine.tasksFor(kid.id, tasks, routine, schoolDay)
     val mine = if (routine == Routines.READY) Routine.readyFor(all, weather?.lowF) else all
     val done = Routine.doneTaskIds(kid.id, today, todayCompletions)
 
@@ -363,8 +375,8 @@ fun MissionScreen(
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text("No steps here yet. Ask Mom or Dad to set them up.", color = HQ.TextSecondary, textAlign = TextAlign.Center)
             }
-        } else if (routine == Routines.READY) {
-            ReadyChecklist(vm, kid, mine, done, color, weather, haptics, speaker, Modifier.weight(1f))
+        } else if (Routines.isFree(routine)) {
+            ReadyChecklist(vm, kid, routine, mine, done, color, weather, haptics, speaker, Modifier.weight(1f))
         } else {
             StepByStep(vm, kid, routine, mine, done, color, haptics, speaker, Modifier.weight(1f))
         }
@@ -517,7 +529,13 @@ private fun TaskCard(task: Task, color: Color, number: Int, total: Int, speaker:
                     .border(2.dp, color, RoundedCornerShape(22.dp))
                     .clickable { haptics.tap(); big = true },
             )
-            FitText("Make it look like this", MaterialTheme.typography.labelSmall, color = color)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                FitText("Make it look like this", MaterialTheme.typography.labelSmall, color = color)
+                if (task.voice != null) {
+                    Spacer(Modifier.width(6.dp))
+                    ListenButton(task, color, speaker, haptics, small = true)
+                }
+            }
             if (big) {
                 AlertDialog(
                     onDismissRequest = { big = false },
@@ -539,10 +557,7 @@ private fun TaskCard(task: Task, color: Color, number: Int, total: Int, speaker:
             if (task.cents > 0) Text("Earns ${Money.format(task.cents)}", color = HQ.Green, fontWeight = FontWeight.Bold)
             if (task.needsPhoto) Text("  📸 Photo", color = HQ.Gold, fontWeight = FontWeight.Bold)
             Spacer(Modifier.width(14.dp))
-            IconButton(
-                onClick = { haptics.tick(); speaker.say(task.title + ". " + task.detail) },
-                modifier = Modifier.clip(CircleShape).background(HQ.SurfaceRaised),
-            ) { Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "Read it to me", tint = color) }
+            ListenButton(task, color, speaker, haptics)
         }
     }
 }
@@ -563,6 +578,7 @@ private fun MissionComplete(color: Color, routine: String, emojiSp: Float) {
 private fun ReadyChecklist(
     vm: AppViewModel,
     kid: Member,
+    routine: String,
     mine: List<Task>,
     done: Set<String>,
     color: Color,
@@ -576,7 +592,12 @@ private fun ReadyChecklist(
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (left.isEmpty()) "You have everything. Let's go! 🚀" else "${left.size} things left to grab",
+                when {
+                    routine == Routines.FUN && left.size == mine.size -> "Pick something fun to do!"
+                    routine == Routines.FUN -> "${mine.size - left.size} fun things done today 🎉"
+                    left.isEmpty() -> "You have everything. Let's go! 🚀"
+                    else -> "${left.size} things left to grab"
+                },
                 style = MaterialTheme.typography.titleMedium,
                 color = if (left.isEmpty()) HQ.Green else HQ.TextPrimary,
                 modifier = Modifier.weight(1f),
@@ -584,12 +605,15 @@ private fun ReadyChecklist(
             IconButton(
                 onClick = {
                     haptics.tick()
-                    speaker.say(if (left.isEmpty()) "You have everything." else "Still need: " + left.joinToString(", ") { it.title })
+                    speaker.say(
+                        if (routine == Routines.FUN) "Ideas for today: " + mine.joinToString(", ") { it.title }
+                        else if (left.isEmpty()) "You have everything." else "Still need: " + left.joinToString(", ") { it.title },
+                    )
                 },
                 modifier = Modifier.clip(CircleShape).background(HQ.SurfaceRaised),
             ) { Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "Read what's left", tint = color) }
         }
-        if (weather != null) {
+        if (weather != null && routine == Routines.READY) {
             Text("${weather.emoji} ${weather.feel} today: ${weather.outfit.joinToString("  ") { it.first + " " + it.second }}", color = HQ.TextSecondary, style = MaterialTheme.typography.bodySmall)
         }
         val rows = mine.chunked(2)
@@ -672,5 +696,63 @@ private fun KidHistory(kid: Member, history: List<LedgerEntry>, color: Color, sp
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close", color = color) } },
+    )
+}
+
+
+/**
+ * The speaker button. If Mom or Dad recorded their own voice for this step, it plays that (with a
+ * little heart so the kid knows whose voice it is); otherwise the phone reads the step aloud.
+ */
+@Composable
+fun ListenButton(task: Task, color: Color, speaker: Speaker, haptics: Haptics, small: Boolean = false) {
+    val voice = LocalVoice.current
+    var playing by remember(task.id) { mutableStateOf(false) }
+    androidx.compose.runtime.DisposableEffect(task.id) { onDispose { if (playing) voice?.stopPlaying() } }
+    Box(contentAlignment = Alignment.TopEnd) {
+        IconButton(
+            onClick = {
+                haptics.tick()
+                val clip = task.voice
+                if (clip != null && voice != null) {
+                    if (playing) { voice.stopPlaying(); playing = false }
+                    else { playing = true; voice.play(clip) { playing = false } }
+                } else {
+                    speaker.say(task.title + ". " + task.detail)
+                }
+            },
+            modifier = Modifier
+                .size(if (small) 36.dp else 48.dp)
+                .clip(CircleShape)
+                .background(if (playing) color.copy(alpha = 0.35f) else HQ.SurfaceRaised),
+        ) {
+            Icon(
+                Icons.AutoMirrored.Filled.VolumeUp,
+                contentDescription = if (task.voice != null) "Hear Mom or Dad explain it" else "Read it to me",
+                tint = color,
+                modifier = Modifier.size(if (small) 18.dp else 24.dp),
+            )
+        }
+        if (task.voice != null) Text("❤️", fontSize = if (small) 9.sp else 12.sp)
+    }
+}
+
+/** Today's banner: "No school: Winter break 🎉" on days off, otherwise the next holiday countdown. */
+@Composable
+private fun DayBanner(day: LocalDate, offReason: String?, modifier: Modifier) {
+    if (offReason == null) {
+        HolidayBanner(day, modifier)
+        return
+    }
+    FitText(
+        if (offReason == "Weekend") "🎉 No school today. It's the weekend!" else "🎉 No school today: $offReason",
+        MaterialTheme.typography.labelLarge,
+        color = HQ.Pink,
+        textAlign = TextAlign.Center,
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(HQ.Pink.copy(alpha = 0.12f))
+            .border(1.dp, HQ.Pink.copy(alpha = 0.5f), RoundedCornerShape(50))
+            .padding(horizontal = 14.dp, vertical = 6.dp),
     )
 }

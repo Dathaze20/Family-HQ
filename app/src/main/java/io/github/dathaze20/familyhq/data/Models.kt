@@ -50,7 +50,25 @@ data class Task(
     val needsPhoto: Boolean = false,
     /** A parent's photo of what "done right" looks like, shown big on the kid's card. */
     val example: String? = null,
+    /** A parent's own recorded voice explaining the step (short AAC clip, base64). */
+    val voice: String? = null,
+    /** Which days the step shows: every day, school days only, or no-school days only. */
+    val days: String = Days.ALL,
 )
+
+object Days {
+    const val ALL = "all"
+    const val SCHOOL = "school"
+    const val HOME = "home"
+
+    fun label(d: String) = when (d) {
+        SCHOOL -> "School days"
+        HOME -> "No-school days"
+        else -> "Every day"
+    }
+
+    fun fits(d: String, schoolDay: Boolean) = d == ALL || (d == SCHOOL) == schoolDay
+}
 
 enum class CompletionStatus { PENDING, APPROVED, REJECTED }
 
@@ -87,14 +105,20 @@ object Routines {
     const val JOBS = "jobs"
     /** Unpaid checklist before leaving the house: backpack, water, coat. */
     const val READY = "ready"
+    /** Things to do for fun on days off: pick one, do it, tick it. Never paid, never approved. */
+    const val FUN = "fun"
 
-    val all = listOf(MORNING, AFTERNOON, JOBS, READY)
+    val all = listOf(MORNING, AFTERNOON, JOBS, READY, FUN)
+
+    /** Free routines are just done: no money, no waiting for a parent. */
+    fun isFree(r: String) = r == READY || r == FUN
 
     fun label(r: String) = when (r) {
         MORNING -> "Morning Mission"
         AFTERNOON -> "Afternoon Mission"
         JOBS -> "Extra Jobs"
         READY -> "Ready to Go"
+        FUN -> "Fun Today"
         else -> r
     }
 
@@ -103,6 +127,7 @@ object Routines {
         AFTERNOON -> "Afternoon"
         JOBS -> "Jobs"
         READY -> "Ready to Go"
+        FUN -> "Fun"
         else -> r
     }
 
@@ -111,6 +136,7 @@ object Routines {
         AFTERNOON -> "📚"
         JOBS -> "💪"
         READY -> "🎒"
+        FUN -> "🎉"
         else -> "⭐"
     }
 }
@@ -126,6 +152,8 @@ data class FamilyEvent(
     val kind: EventKind,
     /** Optional, as typed: "3:30 PM". */
     val time: String = "",
+    /** Last day for something that spans days, like a school break. Empty for one day. */
+    val until: String = "",
 )
 
 enum class Stock { FULL, LOW, OUT }

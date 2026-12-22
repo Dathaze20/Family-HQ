@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- The in-app updater hands a downloaded release to Android's installer. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Parents record their own voice for a step. Asked only when a parent taps Record. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <!-- Text-to-speech: lets the app find the phone's speech engine on Android 11+. -->
     <queries>

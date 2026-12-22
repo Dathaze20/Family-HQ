@@ -49,6 +49,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxHeight
 import io.github.dathaze20.familyhq.data.CompletionStatus
+import io.github.dathaze20.familyhq.data.Days
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Cloud
@@ -269,7 +271,9 @@ private fun TodayTab(vm: AppViewModel, kids: List<Member>, tasks: List<Task>, le
     val today by vm.today.collectAsState()
     val completions by vm.todayCompletions.collectAsState()
     val online by vm.online.collectAsState()
-    var routine by rememberSaveable { mutableStateOf(Routine.nowRoutine(java.time.LocalTime.now().hour, 1)) }
+    val schoolDay by vm.schoolDay.collectAsState()
+    val events by vm.events.collectAsState()
+    var routine by rememberSaveable { mutableStateOf(Routine.nowRoutine(java.time.LocalTime.now().hour, 1, schoolDay)) }
     Column(Modifier.fillMaxSize()) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
             Routines.all.forEach { r ->
@@ -287,12 +291,18 @@ private fun TodayTab(vm: AppViewModel, kids: List<Member>, tasks: List<Task>, le
                 )
             }
         }
-        FitText(
-            if (online) "✓ Synced live" else "Offline · changes will sync when you're back online",
-            MaterialTheme.typography.labelSmall,
-            color = if (online) HQ.Green else HQ.Gold,
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
-        )
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp)) {
+            Column(Modifier.weight(1f)) {
+                val reason = if (schoolDay) null else io.github.dathaze20.familyhq.data.SchoolDays.reasonOff(java.time.LocalDate.parse(today), events)
+                FitText(if (reason == null) "🏫 School day" else "🎉 No school: $reason", MaterialTheme.typography.labelLarge, color = if (reason == null) HQ.TextPrimary else HQ.Pink)
+                FitText(
+                    if (online) "✓ Synced live" else "Offline · changes will sync when you're back online",
+                    MaterialTheme.typography.labelSmall,
+                    color = if (online) HQ.Green else HQ.Gold,
+                )
+            }
+            TextButton(onClick = { haptics.tap(); vm.go(Screen.Calendar(Screen.Parent(vm.currentParentId()), parent = true)) }) { Text("Add a break") }
+        }
         if (kids.isEmpty()) {
             EmptyNote("Add the kids from Menu → Family first.")
             return@Column
@@ -300,7 +310,7 @@ private fun TodayTab(vm: AppViewModel, kids: List<Member>, tasks: List<Task>, le
         Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             kids.forEach { kid ->
                 val color = HQ.profileColor(kid.colorIndex)
-                val mine = Routine.tasksFor(kid.id, tasks, routine)
+                val mine = Routine.tasksFor(kid.id, tasks, routine, schoolDay)
                 val done = Routine.doneTaskIds(kid.id, today, completions)
                 val waiting = completions.filter { it.kidId == kid.id && it.status == CompletionStatus.PENDING }.map { it.taskId }.toSet()
                 val count = mine.count { it.id in done }
@@ -667,6 +677,8 @@ private fun RoutineTab(vm: AppViewModel, kids: List<Member>, tasks: List<Task>, 
     val context = LocalContext.current
     var exampleFor by remember { mutableStateOf<Task?>(null) }
     var showExample by remember { mutableStateOf<Task?>(null) }
+    var voiceFor by remember { mutableStateOf<Task?>(null) }
+    voiceFor?.let { t -> VoiceNoteDialog(vm, t, haptics) { voiceFor = null } }
     val examplePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         val t = exampleFor
         exampleFor = null
@@ -698,6 +710,7 @@ private fun RoutineTab(vm: AppViewModel, kids: List<Member>, tasks: List<Task>, 
                 Text(
                     when (routine) {
                         Routines.READY -> "A free checklist before leaving. Coat and hat hide by themselves on warm days."
+                        Routines.FUN -> "Fun ideas for no-school days, like winter break. Free: no money, nothing to approve."
                         Routines.JOBS -> "Extra paid jobs, any order. Jobs pay up to ${Money.format(list.sumOf { it.cents })} a day."
                         else -> "Pays up to ${Money.format(list.sumOf { it.cents })} a day per kid. Tap 📷 to need a photo."
                     },
@@ -730,8 +743,10 @@ private fun RoutineTab(vm: AppViewModel, kids: List<Member>, tasks: List<Task>, 
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f).clickable { haptics.tick(); editing = t }) {
                         FitText(t.title, MaterialTheme.typography.titleMedium)
-                        if (t.kidIds.isNotEmpty()) {
-                            FitText("Only " + kids.filter { it.id in t.kidIds }.joinToString { it.name }, MaterialTheme.typography.labelSmall, color = HQ.Violet)
+                        val who = if (t.kidIds.isNotEmpty()) "Only " + kids.filter { it.id in t.kidIds }.joinToString { it.name } else null
+                        val whenText = if (t.days != Days.ALL) Days.label(t.days) else null
+                        listOfNotNull(who, whenText).takeIf { it.isNotEmpty() }?.let {
+                            FitText(it.joinToString(" · "), MaterialTheme.typography.labelSmall, color = HQ.Violet)
                         }
                         FitText(
                             listOfNotNull(
@@ -742,7 +757,10 @@ private fun RoutineTab(vm: AppViewModel, kids: List<Member>, tasks: List<Task>, 
                             color = if (t.cents > 0) HQ.Green else HQ.TextSecondary,
                         )
                     }
-                    if (routine != Routines.READY) {
+                    IconButton(onClick = { haptics.tick(); voiceFor = t }) {
+                        Icon(Icons.Filled.Mic, contentDescription = if (t.voice != null) "Your voice note" else "Record a voice note", tint = if (t.voice != null) HQ.Pink else HQ.Outline)
+                    }
+                    if (!Routines.isFree(routine)) {
                         IconButton(onClick = { haptics.tick(); vm.setTaskPhoto(t.id, !t.needsPhoto) }) {
                             Icon(Icons.Filled.PhotoCamera, contentDescription = if (t.needsPhoto) "Photo required" else "No photo", tint = if (t.needsPhoto) HQ.Gold else HQ.Outline)
                         }
@@ -768,8 +786,8 @@ private fun RoutineTab(vm: AppViewModel, kids: List<Member>, tasks: List<Task>, 
     }
 
     editing?.let { t ->
-        TaskDialog(free = routine == Routines.READY, kids = kids, initial = t, onDismiss = { editing = null }) { emoji, title, detail, cents, photo, forKids ->
-            vm.updateTask(t.id, emoji, title, detail, cents, photo, forKids)
+        TaskDialog(free = Routines.isFree(routine), kids = kids, initial = t, onDismiss = { editing = null }) { emoji, title, detail, cents, photo, forKids, days ->
+            vm.updateTask(t.id, emoji, title, detail, cents, photo, forKids, days)
             haptics.success()
             editing = null
         }
@@ -791,8 +809,11 @@ private fun RoutineTab(vm: AppViewModel, kids: List<Member>, tasks: List<Task>, 
         )
     }
     if (adding) {
-        TaskDialog(free = routine == Routines.READY, kids = kids, onDismiss = { adding = false }) { emoji, title, detail, cents, photo, forKids ->
-            vm.addTask(routine, emoji, title, detail, cents, photo, forKids)
+        TaskDialog(
+            free = Routines.isFree(routine), kids = kids, onDismiss = { adding = false },
+            defaultDays = if (routine == Routines.FUN) Days.HOME else Days.ALL,
+        ) { emoji, title, detail, cents, photo, forKids, days ->
+            vm.addTask(routine, emoji, title, detail, cents, photo, forKids, days)
             haptics.success()
             adding = false
         }
@@ -814,8 +835,10 @@ private fun TaskDialog(
     kids: List<Member>,
     initial: Task? = null,
     onDismiss: () -> Unit,
-    onSave: (String, String, String, Long, Boolean, List<String>) -> Unit,
+    defaultDays: String = Days.ALL,
+    onSave: (String, String, String, Long, Boolean, List<String>, String) -> Unit,
 ) {
+    var days by remember { mutableStateOf(initial?.days ?: defaultDays) }
     var emoji by remember { mutableStateOf(initial?.emoji ?: "⭐") }
     var title by remember { mutableStateOf(initial?.title ?: "") }
     var detail by remember { mutableStateOf(initial?.detail ?: "") }
@@ -850,6 +873,19 @@ private fun TaskDialog(
                         Text("Needs a photo to finish")
                     }
                 }
+                Text("WHICH DAYS", style = MaterialTheme.typography.labelSmall, color = HQ.TextSecondary)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    listOf(Days.ALL, Days.SCHOOL, Days.HOME).forEach { d ->
+                        val on = d == days
+                        Text(
+                            Days.label(d),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (on) HQ.Ground else HQ.TextPrimary,
+                            modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) HQ.Cyan else HQ.SurfaceRaised)
+                                .clickable { days = d }.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
+                }
                 if (kids.size > 1) {
                     Text("WHO DOES IT", style = MaterialTheme.typography.labelSmall, color = HQ.TextSecondary)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
@@ -877,7 +913,7 @@ private fun TaskDialog(
         },
         confirmButton = {
             TextButton(enabled = title.isNotBlank() && cents != null, onClick = {
-                onSave(emoji, title, detail, if (free) 0 else cents ?: 0, photo && !free, forKids.toList())
+                onSave(emoji, title, detail, if (free) 0 else cents ?: 0, photo && !free, forKids.toList(), days)
             }) { Text(if (initial != null) "Save" else "Add") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
@@ -1219,4 +1255,90 @@ private fun MemberDialog(
 @Composable
 private fun EmptyNote(text: String) {
     Text(text, color = HQ.TextSecondary, modifier = Modifier.padding(vertical = 24.dp, horizontal = 8.dp))
+}
+
+
+/** Record, replay or remove a parent's own voice explaining a step. */
+@Composable
+private fun VoiceNoteDialog(vm: AppViewModel, task: Task, haptics: Haptics, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val voice = LocalVoice.current ?: return
+    var recording by remember { mutableStateOf(false) }
+    var seconds by remember { mutableIntStateOf(0) }
+    var clip by remember { mutableStateOf(task.voice) }
+    var note by remember { mutableStateOf<String?>(null) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) { if (voice.start()) { recording = true; seconds = 0 } else note = "The microphone didn't start. Try again." }
+        else note = "Family HQ needs the microphone to record your voice."
+    }
+    androidx.compose.runtime.LaunchedEffect(recording) {
+        while (recording) {
+            kotlinx.coroutines.delay(1000)
+            seconds++
+            if (seconds * 1000 >= VoiceNote.MAX_MS) {
+                recording = false
+                clip = voice.stop() ?: clip
+            }
+        }
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { if (voice.recording) voice.stop(); voice.stopPlaying() } }
+    AlertDialog(
+        onDismissRequest = { if (!recording) onDismiss() },
+        title = { FitText("${task.emoji} Your voice for \"${task.title}\"", MaterialTheme.typography.titleLarge, maxLines = 2) },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    "Up to 15 seconds. The kids hear it when they tap the speaker on this step. It stays private to your family's phones.",
+                    color = HQ.TextSecondary,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Box(
+                    Modifier
+                        .size(96.dp)
+                        .clip(CircleShape)
+                        .background(if (recording) HQ.Red else HQ.Pink.copy(alpha = 0.2f))
+                        .border(2.dp, HQ.Pink, CircleShape)
+                        .clickable {
+                            haptics.tap()
+                            if (recording) {
+                                recording = false
+                                val got = voice.stop()
+                                if (got != null) { clip = got; haptics.success() } else note = "Too short. Hold on a little longer next time."
+                            } else {
+                                note = null
+                                if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) ==
+                                    android.content.pm.PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    if (voice.start()) { recording = true; seconds = 0 } else note = "The microphone didn't start. Try again."
+                                } else {
+                                    permission.launch(android.Manifest.permission.RECORD_AUDIO)
+                                }
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(if (recording) "■" else "🎙️", fontSize = 40.sp, color = HQ.TextPrimary)
+                }
+                Text(
+                    if (recording) "Recording… ${seconds}s · tap to stop" else if (clip != null) "Tap to record again" else "Tap to record",
+                    fontWeight = FontWeight.Bold,
+                )
+                note?.let { Text(it, color = HQ.Gold, style = MaterialTheme.typography.bodySmall) }
+                if (clip != null && !recording) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(onClick = { haptics.tick(); clip?.let { voice.play(it) } }) { Text("▶ Play") }
+                        OutlinedButton(onClick = { haptics.tick(); voice.stopPlaying(); clip = null }) { Text("Remove") }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !recording, onClick = {
+                if (clip != task.voice) vm.setTaskVoice(task.id, clip)
+                haptics.success()
+                onDismiss()
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(enabled = !recording, onClick = onDismiss) { Text("Cancel") } },
+    )
 }

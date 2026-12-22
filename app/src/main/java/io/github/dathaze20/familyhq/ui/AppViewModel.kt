@@ -146,6 +146,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val grocery: StateFlow<List<GroceryItem>> = perFamily(emptyList()) { r, f -> r.grocery(f) }
     val strokes: StateFlow<List<Stroke>> = perFamily(emptyList()) { r, f -> r.strokes(f) }
 
+    /** False on weekends, closing holidays and any "Day off" on the calendar, like winter break. */
+    val schoolDay: StateFlow<Boolean> = combine(_today, events) { d, e ->
+        io.github.dathaze20.familyhq.data.SchoolDays.isSchoolDay(LocalDate.parse(d), e)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
     // ---------- weather ----------
 
     private val _weather = MutableStateFlow<Weather?>(null)
@@ -217,6 +222,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun go(s: Screen) {
         _screen.value = s
     }
+
+    /** The parent whose area is open, so shared rooms can lead back to it. */
+    fun currentParentId(): String = (_screen.value as? Screen.Parent)?.memberId ?: 
 
     // ---------- account ----------
 
@@ -297,13 +305,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- routine ----------
 
-    fun addTask(routine: String, emoji: String, title: String, detail: String, cents: Long, needsPhoto: Boolean, kidIds: List<String>) =
+    fun addTask(routine: String, emoji: String, title: String, detail: String, cents: Long, needsPhoto: Boolean, kidIds: List<String>, days: String) =
         familyWork { r, f ->
-            r.addTask(f, routine, emoji.ifBlank { "⭐" }, title.trim(), detail.trim(), cents, needsPhoto, kidIds, nextOrder())
+            r.addTask(f, routine, emoji.ifBlank { "⭐" }, title.trim(), detail.trim(), cents, needsPhoto, kidIds, days, nextOrder())
         }
 
-    fun updateTask(id: String, emoji: String, title: String, detail: String, cents: Long, needsPhoto: Boolean, kidIds: List<String>) =
-        familyWork { r, f -> r.updateTask(f, id, emoji.ifBlank { "⭐" }, title.trim(), detail.trim(), cents, needsPhoto, kidIds) }
+    fun updateTask(id: String, emoji: String, title: String, detail: String, cents: Long, needsPhoto: Boolean, kidIds: List<String>, days: String) =
+        familyWork { r, f -> r.updateTask(f, id, emoji.ifBlank { "⭐" }, title.trim(), detail.trim(), cents, needsPhoto, kidIds, days) }
+
+    fun setTaskVoice(id: String, aacBase64: String?) = familyWork { r, f -> r.setTaskVoice(f, id, aacBase64) }
 
     private fun nextOrder() = (tasks.value.maxOfOrNull { it.order } ?: -1) + 1
 
@@ -325,8 +335,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- calendar ----------
 
-    fun addEvent(title: String, date: String, time: String, emoji: String, kind: EventKind) = familyWork { r, f ->
-        r.addEvent(f, title.trim(), date, time.trim(), emoji.ifBlank { "📅" }, kind)
+    fun addEvent(title: String, date: String, time: String, emoji: String, kind: EventKind, until: String = "") = familyWork { r, f ->
+        r.addEvent(f, title.trim(), date, time.trim(), emoji.ifBlank { "📅" }, kind, until)
     }
 
     fun deleteEvent(id: String) = familyWork { r, f -> r.deleteEvent(f, id) }

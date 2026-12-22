@@ -35,6 +35,9 @@ fun AppRoot(vm: AppViewModel) {
     val haptics = remember { Haptics(context) }
     val speaker = remember { Speaker(context) }
     val party = remember { Celebrate() }
+    val voice = remember { VoiceNote(context) }
+    DisposableEffect(Unit) { onDispose { voice.release() } }
+    val schoolDay by vm.schoolDay.collectAsState()
     DisposableEffect(Unit) { onDispose { speaker.shutdown() } }
 
     val uid by vm.uid.collectAsState()
@@ -57,7 +60,7 @@ fun AppRoot(vm: AppViewModel) {
     val grocery by vm.grocery.collectAsState()
     val strokes by vm.strokes.collectAsState()
 
-    CompositionLocalProvider(LocalCelebrate provides party) {
+    CompositionLocalProvider(LocalCelebrate provides party, LocalVoice provides voice) {
     Box(
         Modifier
             .fillMaxSize()
@@ -80,18 +83,18 @@ fun AppRoot(vm: AppViewModel) {
                 Screen.Picker -> PickerScreen(vm, members, family?.name ?: "", today, weather, update, haptics)
 
                 is Screen.KidHome -> members.firstOrNull { it.id == s.kidId && it.role == Role.KID }
-                    ?.let { KidHomeScreen(vm, it, tasks, today, todayCompletions, pending, ledger, rewards, weather, events, haptics, speaker) }
+                    ?.let { KidHomeScreen(vm, it, tasks, today, todayCompletions, pending, ledger, rewards, weather, events, schoolDay, haptics, speaker) }
                     ?: GoBack(vm)
 
                 is Screen.Mission -> members.firstOrNull { it.id == s.kidId && it.role == Role.KID }
-                    ?.let { MissionScreen(vm, it, s.routine, tasks, today, todayCompletions, weather, haptics, speaker) }
+                    ?.let { MissionScreen(vm, it, s.routine, tasks, today, todayCompletions, weather, schoolDay, haptics, speaker) }
                     ?: GoBack(vm)
 
                 is Screen.Goals -> members.firstOrNull { it.id == s.kidId && it.role == Role.KID }
                     ?.let { kid ->
-                        val mine = Routine.tasksFor(kid.id, tasks, Routines.MORNING)
+                        val mine = Routine.tasksFor(kid.id, tasks, Routines.MORNING, schoolDay)
                         val done = Routine.doneTaskIds(kid.id, today, todayCompletions)
-                        val remaining = Routine.paidRemaining(kid.id, tasks, done)
+                        val remaining = Routine.paidRemaining(kid.id, tasks, done, schoolDay)
                         GoalBoardScreen(
                             vm = vm,
                             kid = kid,

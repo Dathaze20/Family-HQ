@@ -174,7 +174,12 @@ fun CalendarScreen(vm: AppViewModel, events: List<FamilyEvent>, today: String, b
                     Column(Modifier.weight(1f)) {
                         Text(e.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            listOf(Calendar.whenLabel(e.date, day), e.time, kindLabel(e.kind)).filter { it.isNotBlank() }.joinToString(" · "),
+                            listOf(
+                                Calendar.whenLabel(e.date, day).let { if (e.until.isNotEmpty() && e.date <= day.toString()) "Now" else it },
+                                if (e.until.isNotEmpty()) "until " + LocalDate.parse(e.until).let { it.month.getDisplayName(TextStyle.SHORT, Locale.US) + " " + it.dayOfMonth } else "",
+                                e.time,
+                                kindLabel(e.kind),
+                            ).filter { it.isNotBlank() }.joinToString(" · "),
                             color = kindColor(e.kind),
                             style = MaterialTheme.typography.bodySmall,
                         )
@@ -189,8 +194,8 @@ fun CalendarScreen(vm: AppViewModel, events: List<FamilyEvent>, today: String, b
     }
 
     if (adding) {
-        EventDialog(selected ?: day, haptics, onDismiss = { adding = false }) { title, date, time, emoji, kind ->
-            vm.addEvent(title, date, time, emoji, kind)
+        EventDialog(selected ?: day, haptics, onDismiss = { adding = false }) { title, date, time, emoji, kind, until ->
+            vm.addEvent(title, date, time, emoji, kind, until)
             haptics.success()
             adding = false
         }
@@ -206,7 +211,8 @@ fun CalendarScreen(vm: AppViewModel, events: List<FamilyEvent>, today: String, b
 }
 
 @Composable
-private fun EventDialog(start: LocalDate, haptics: Haptics, onDismiss: () -> Unit, onSave: (String, String, String, String, EventKind) -> Unit) {
+private fun EventDialog(start: LocalDate, haptics: Haptics, onDismiss: () -> Unit, onSave: (String, String, String, String, EventKind, String) -> Unit) {
+    var until by remember { mutableStateOf<LocalDate?>(null) }
     var title by remember { mutableStateOf("") }
     var emoji by remember { mutableStateOf("📅") }
     var time by remember { mutableStateOf("") }
@@ -235,6 +241,30 @@ private fun EventDialog(start: LocalDate, haptics: Haptics, onDismiss: () -> Uni
                     OutlinedTextField(value = emoji, onValueChange = { emoji = it.take(4) }, label = { Text("Emoji") }, singleLine = true, modifier = Modifier.weight(1f))
                     OutlinedTextField(value = time, onValueChange = { time = it.take(12) }, label = { Text("Time") }, singleLine = true, modifier = Modifier.weight(1.4f))
                 }
+                if (kind == EventKind.DAY_OFF) {
+                    // A whole break, like winter break: every day in it is a no-school day.
+                    Text("LAST DAY OFF", style = MaterialTheme.typography.labelSmall, color = HQ.TextSecondary)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { haptics.tick(); until = (until ?: date).minusDays(1).let { if (it.isBefore(date)) null else it } }) {
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Earlier")
+                        }
+                        Text(
+                            until?.let { it.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US) + " " + it.month.getDisplayName(TextStyle.SHORT, Locale.US) + " " + it.dayOfMonth + ", " + it.year }
+                                ?: "Just this one day",
+                            style = MaterialTheme.typography.titleMedium,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(onClick = { haptics.tick(); until = (until ?: date).plusDays(1) }) {
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Later")
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(7L to "+1 week", 14L to "+2 weeks").forEach { (n, label) ->
+                            TextButton(onClick = { haptics.tick(); until = (until ?: date).plusDays(n) }) { Text(label) }
+                        }
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                     EventKind.entries.filter { it != EventKind.HOLIDAY }.forEach { k ->
                         Text(
@@ -252,7 +282,10 @@ private fun EventDialog(start: LocalDate, haptics: Haptics, onDismiss: () -> Uni
             }
         },
         confirmButton = {
-            TextButton(enabled = title.isNotBlank(), onClick = { onSave(title, date.toString(), time, emoji, kind) }) { Text("Add") }
+            TextButton(enabled = title.isNotBlank(), onClick = {
+                val end = until?.takeIf { kind == EventKind.DAY_OFF && it.isAfter(date) }?.toString() ?: ""
+                onSave(title, date.toString(), time, emoji, kind, end)
+            }) { Text("Add") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
