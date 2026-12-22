@@ -12,6 +12,9 @@ object Routine {
     /** Same id for the same kid, task and day, so a double tap can never pay twice. */
     fun completionId(date: String, kidId: String, taskId: String): String = "${date}_${kidId}_$taskId"
 
+    /** One payment per check-off, ever: the ledger entry's id is derived from the check-off's. */
+    fun paymentId(completionId: String): String = "pay_$completionId"
+
     /** Tasks already checked off today, whether or not a parent has approved them yet. */
     fun doneTaskIds(kidId: String, date: String, completions: List<Completion>): Set<String> =
         completions.filter { it.kidId == kidId && it.date == date && it.status != CompletionStatus.REJECTED }

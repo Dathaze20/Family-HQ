@@ -14,7 +14,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -469,7 +471,31 @@ private fun TaskCard(task: Task, color: Color, number: Int, total: Int, speaker:
     ) {
         Text("STEP $number OF $total", style = MaterialTheme.typography.labelSmall, color = color)
         Spacer(Modifier.height(12.dp))
-        Text(task.emoji, fontSize = emojiSp.sp, lineHeight = (emojiSp * 1.1f).sp)
+        // A parent's photo of "done right" beats any emoji: the kid sees exactly what to aim for.
+        val example = remember(task.example) { task.example?.let { ProofCamera.decode(it) } }
+        if (example != null) {
+            var big by remember { mutableStateOf(false) }
+            Image(
+                example,
+                contentDescription = "What it looks like done",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size((emojiSp * 2.1f).dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .border(2.dp, color, RoundedCornerShape(22.dp))
+                    .clickable { haptics.tap(); big = true },
+            )
+            FitText("Make it look like this", MaterialTheme.typography.labelSmall, color = color)
+            if (big) {
+                AlertDialog(
+                    onDismissRequest = { big = false },
+                    text = { Image(example, contentDescription = null, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))) },
+                    confirmButton = { TextButton(onClick = { big = false }) { Text("Got it") } },
+                )
+            }
+        } else {
+            Text(task.emoji, fontSize = emojiSp.sp, lineHeight = (emojiSp * 1.1f).sp)
+        }
         Spacer(Modifier.height(10.dp))
         FitText(task.title, MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center, maxLines = 2)
         if (task.detail.isNotBlank()) {

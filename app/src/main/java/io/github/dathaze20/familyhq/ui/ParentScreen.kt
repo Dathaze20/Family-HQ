@@ -488,6 +488,16 @@ private fun RoutineTab(vm: AppViewModel, tasks: List<Task>, haptics: Haptics) {
     var adding by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Task?>(null) }
     val list = tasks.filter { it.routine == routine }.sortedBy { it.order }
+    val context = LocalContext.current
+    var exampleFor by remember { mutableStateOf<Task?>(null) }
+    var showExample by remember { mutableStateOf<Task?>(null) }
+    val examplePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        val t = exampleFor
+        exampleFor = null
+        if (uri != null && t != null) {
+            encodeAvatar(context, uri, side = 560)?.let { vm.setTaskExample(t.id, it); haptics.success() }
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
             Routines.all.forEach { r ->
@@ -523,11 +533,35 @@ private fun RoutineTab(vm: AppViewModel, tasks: List<Task>, haptics: Haptics) {
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(HQ.Surface).padding(horizontal = 12.dp, vertical = 8.dp),
                 ) {
-                    Text(t.emoji, fontSize = 24.sp)
+                    // The example picture, or the emoji with a + to add one.
+                    val thumb = remember(t.example) { t.example?.let { ProofCamera.decode(it) } }
+                    Box(
+                        Modifier
+                            .size(46.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(HQ.SurfaceRaised)
+                            .clickable {
+                                haptics.tap()
+                                if (t.example != null) showExample = t
+                                else { exampleFor = t; examplePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (thumb != null) Image(thumb, contentDescription = "Example", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        else Text(t.emoji, fontSize = 22.sp)
+                        if (thumb == null) Text("+", color = HQ.Cyan, fontWeight = FontWeight.Black, modifier = Modifier.align(Alignment.BottomEnd).padding(end = 3.dp))
+                    }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(t.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (t.cents > 0) Text(Money.format(t.cents), color = HQ.Green, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                        FitText(t.title, MaterialTheme.typography.titleMedium)
+                        FitText(
+                            listOfNotNull(
+                                if (t.cents > 0) Money.format(t.cents) else null,
+                                if (t.example == null && routine != Routines.READY) "tap picture to add an example" else null,
+                            ).joinToString(" · "),
+                            MaterialTheme.typography.bodySmall,
+                            color = if (t.cents > 0) HQ.Green else HQ.TextSecondary,
+                        )
                     }
                     if (routine != Routines.READY) {
                         IconButton(onClick = { haptics.tick(); vm.setTaskPhoto(t.id, !t.needsPhoto) }) {
@@ -554,6 +588,22 @@ private fun RoutineTab(vm: AppViewModel, tasks: List<Task>, haptics: Haptics) {
         }
     }
 
+    showExample?.let { t ->
+        val img = remember(t.example) { t.example?.let { ProofCamera.decode(it) } }
+        AlertDialog(
+            onDismissRequest = { showExample = null },
+            title = { Text("Example: ${t.title}") },
+            text = { if (img != null) Image(img, contentDescription = "Example", modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))) },
+            confirmButton = {
+                TextButton(onClick = {
+                    exampleFor = t
+                    showExample = null
+                    examplePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }) { Text("Change") }
+            },
+            dismissButton = { TextButton(onClick = { vm.setTaskExample(t.id, null); showExample = null }) { Text("Remove", color = HQ.Red) } },
+        )
+    }
     if (adding) {
         TaskDialog(free = routine == Routines.READY, onDismiss = { adding = false }) { emoji, title, detail, cents, photo ->
             vm.addTask(routine, emoji, title, detail, cents, photo)

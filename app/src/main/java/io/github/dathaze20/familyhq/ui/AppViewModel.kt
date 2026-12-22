@@ -232,6 +232,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun addRoutineStarters(routine: String) = familyWork { r, f -> r.addRoutineStarters(f, routine, nextOrder()) }
 
+    fun setTaskExample(id: String, jpegBase64: String?) = familyWork { r, f -> r.setTaskExample(f, id, jpegBase64) }
+
     fun setTaskPhoto(id: String, needsPhoto: Boolean) = familyWork { r, f -> r.setTaskPhoto(f, id, needsPhoto) }
 
     fun deleteTask(id: String) = familyWork { r, f -> r.deleteTask(f, id) }

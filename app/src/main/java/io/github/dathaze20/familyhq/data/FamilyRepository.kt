@@ -84,6 +84,7 @@ class FamilyRepository(private val db: FirebaseFirestore) {
             cents = d.getLong("cents") ?: 0L,
             kidIds = (d.get("kidIds") as? List<*>)?.filterIsInstance<String>() ?: emptyList(),
             needsPhoto = d.getBoolean("needsPhoto") ?: false,
+            example = d.getString("example"),
         )
     }
 
@@ -298,6 +299,11 @@ class FamilyRepository(private val db: FirebaseFirestore) {
         batch.commit().await()
     }
 
+    /** null removes the example picture. */
+    suspend fun setTaskExample(fid: String, taskId: String, jpegBase64: String?) {
+        family(fid).collection("tasks").document(taskId).update("example", jpegBase64).await()
+    }
+
     suspend fun setTaskPhoto(fid: String, taskId: String, needsPhoto: Boolean) {
         family(fid).collection("tasks").document(taskId).update("needsPhoto", needsPhoto).await()
     }
@@ -450,25 +456,34 @@ class FamilyRepository(private val db: FirebaseFirestore) {
         family(fid).collection("completions").document(Routine.completionId(date, kidId, task.id)).delete().await()
     }
 
-    /** Approving pays: the completion flips and a ledger entry is written in one batch. */
+    /**
+     * Approving pays, exactly once. A transaction re-reads each item and skips anything no longer
+     * pending, so two parents tapping Approve at the same moment can't pay twice. The payment's id
+     * is tied to the check-off, and the rules never let a payment be overwritten, as a second guard.
+     * The proof photo is dropped once it has done its job, so storage doesn't fill up over months.
+     */
     suspend fun approve(fid: String, items: List<Completion>, byUid: String) {
         if (items.isEmpty()) return
-        val batch = db.batch()
-        for (c in items) {
-            batch.update(family(fid).collection("completions").document(c.id), "status", "approved")
-            batch.set(
-                family(fid).collection("ledger").document(),
-                mapOf(
-                    "kidId" to c.kidId, "cents" to c.cents, "reason" to c.title,
-                    "completionId" to c.id, "byUid" to byUid, "at" to FieldValue.serverTimestamp(),
-                ),
-            )
-        }
-        batch.commit().await()
+        db.runTransaction { tx ->
+            val refs = items.map { family(fid).collection("completions").document(it.id) }
+            val stillPending = refs.zip(items).filter { (ref, _) -> tx.get(ref).getString("status") == "pending" }
+            for ((ref, c) in stillPending) {
+                tx.update(ref, mapOf("status" to "approved", "photo" to FieldValue.delete()))
+                tx.set(
+                    family(fid).collection("ledger").document(Routine.paymentId(c.id)),
+                    mapOf(
+                        "kidId" to c.kidId, "cents" to c.cents, "reason" to c.title,
+                        "completionId" to c.id, "byUid" to byUid, "at" to FieldValue.serverTimestamp(),
+                    ),
+                )
+            }
+            null
+        }.await()
     }
 
     suspend fun reject(fid: String, c: Completion) {
-        family(fid).collection("completions").document(c.id).update("status", "rejected").await()
+        family(fid).collection("completions").document(c.id)
+            .update(mapOf("status" to "rejected", "photo" to FieldValue.delete())).await()
     }
 
     /** Spending is a negative entry, a bonus a positive one. Nothing is ever edited or deleted. */

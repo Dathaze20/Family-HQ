@@ -137,3 +137,11 @@ class VoiceAndMoneyTest {
         assertFalse(Routine.nowRoutine(15, 0) == Routines.MORNING)
     }
 }
+
+class PaymentIdTest {
+    @Test fun onePaymentPerCheckOff() {
+        val c = Routine.completionId("2026-12-22", "kid", "bed")
+        assertEquals("pay_2026-12-22_kid_bed", Routine.paymentId(c))
+        assertEquals(Routine.paymentId(c), Routine.paymentId(Routine.completionId("2026-12-22", "kid", "bed")))
+    }
+}

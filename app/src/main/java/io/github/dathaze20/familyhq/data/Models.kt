@@ -46,6 +46,8 @@ data class Task(
     val kidIds: List<String>,
     /** The kid takes a photo with the app's camera to finish this step. */
     val needsPhoto: Boolean = false,
+    /** A parent's photo of what "done right" looks like, shown big on the kid's card. */
+    val example: String? = null,
 )
 
 enum class CompletionStatus { PENDING, APPROVED, REJECTED }
