@@ -56,7 +56,7 @@ class CalendarTest {
 class WeatherRulesTest {
     @Test fun coldMeansCoatAndHat() {
         val out = WeatherRules.outfit(40.0, WeatherRules.Sky.CLOUD, 10).map { it.second }
-        assertTrue("Coat" in out && "Hat" in out)
+        assertTrue("Coat" in out && "Warm hat" in out)
     }
 
     @Test fun rainAddsUmbrella() {
@@ -175,5 +175,19 @@ class SchoolDaysTest {
         assertEquals(Routines.FUN, Routine.nowRoutine(14, 0, schoolDay = false))
         assertEquals(Routines.MORNING, Routine.nowRoutine(8, 3, schoolDay = false))
         assertEquals(Routines.AFTERNOON, Routine.nowRoutine(15, 0, schoolDay = true))
+    }
+}
+
+class WeatherFeelTest {
+    private fun w(now: Double, low: Double) = Weather(now, now, low, 0, true, 0, 0)
+
+    @Test fun theWordIsAboutRightNow() {
+        assertEquals("Cold", w(46.0, 32.0).feel)
+        assertEquals("Freezing", w(46.0, 32.0).laterFeel)
+        assertEquals(null, w(46.0, 44.0).laterFeel)
+    }
+
+    @Test fun clothesStillPlanForTheLow() {
+        assertTrue(w(46.0, 32.0).outfit.any { it.second == "Gloves" })
     }
 }
