@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -136,6 +137,8 @@ fun ParentScreen(
         drawerState = drawer,
         drawerContent = {
             ModalDrawerSheet(drawerContainerColor = HQ.Surface, drawerContentColor = HQ.TextPrimary) {
+              // Scrolls only when a small screen or big font needs it, so nothing is ever cut off.
+              Column(Modifier.verticalScroll(rememberScrollState())) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(20.dp)) {
                     Avatar(me.name, me.avatar, HQ.profileColor(me.colorIndex), size = 52.dp, ring = 3.dp)
                     Spacer(Modifier.width(12.dp))
@@ -204,6 +207,8 @@ fun ParentScreen(
                     onClick = { haptics.tick(); vm.go(Screen.Picker) },
                     modifier = Modifier.padding(horizontal = 12.dp),
                 )
+                Spacer(Modifier.height(16.dp))
+              }
             }
         },
     ) {
@@ -215,9 +220,9 @@ fun ParentScreen(
                 IconButton(onClick = { haptics.tick(); scope.launch { drawer.open() } }) {
                     Icon(Icons.Filled.Menu, contentDescription = "Menu")
                 }
-                Text(
+                FitText(
                     sections[section].label,
-                    style = MaterialTheme.typography.headlineSmall,
+                    MaterialTheme.typography.headlineSmall,
                     modifier = Modifier.weight(1f).padding(start = 4.dp),
                 )
                 if (pending.isNotEmpty() && section != 0) {
@@ -236,7 +241,7 @@ fun ParentScreen(
                 }
             }
             when (section) {
-                0 -> ApproveTab(vm, kids, pending, haptics)
+                0 -> ApproveTab(vm, me, family, kids, rewards, pending, haptics) { section = it }
                 1 -> WalletsTab(vm, kids, pending, ledger, rewards, haptics)
                 2 -> RoutineTab(vm, tasks, haptics)
                 3 -> RewardsTab(vm, kids, rewards, ledger, haptics)
@@ -249,7 +254,17 @@ fun ParentScreen(
 // ---------------- Approve ----------------
 
 @Composable
-private fun ApproveTab(vm: AppViewModel, kids: List<Member>, pending: List<Completion>, haptics: Haptics) {
+private fun ApproveTab(
+    vm: AppViewModel,
+    me: Member,
+    family: Family?,
+    kids: List<Member>,
+    rewards: List<Reward>,
+    pending: List<Completion>,
+    haptics: Haptics,
+    goTo: (Int) -> Unit,
+) {
+    val party = LocalCelebrate.current
     var bigPhoto by remember { mutableStateOf<ImageBitmap?>(null) }
     bigPhoto?.let { img ->
         AlertDialog(
@@ -258,13 +273,44 @@ private fun ApproveTab(vm: AppViewModel, kids: List<Member>, pending: List<Compl
             confirmButton = { TextButton(onClick = { bigPhoto = null }) { Text("Close") } },
         )
     }
+    // The getting-started list, like Page Wallpaper's first-run steps. Disappears once all are done.
+    val setup = listOf(
+        Triple("Add the kids", kids.isNotEmpty(), 4),
+        Triple("Set your parent PIN", me.pinHash != null, 4),
+        Triple("Set your town for the weather", family?.latitude != null, 4),
+        Triple("Pick rewards to save for", rewards.isNotEmpty(), 3),
+    )
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (setup.any { !it.second }) {
+            item {
+                Panel(accent = HQ.Violet) {
+                    FitText("GET SET UP · ${setup.count { it.second }} of ${setup.size}", MaterialTheme.typography.labelSmall, color = HQ.TextSecondary)
+                    Spacer(Modifier.height(6.dp))
+                    setup.forEach { (label, ok, target) ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(enabled = !ok) { haptics.tap(); goTo(target) }
+                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                        ) {
+                            Text(if (ok) "✅" else "⬜", fontSize = 18.sp)
+                            Spacer(Modifier.width(10.dp))
+                            FitText(label, MaterialTheme.typography.titleMedium, color = if (ok) HQ.TextSecondary else HQ.TextPrimary, modifier = Modifier.weight(1f))
+                            if (!ok) Text("›", color = HQ.Violet, fontSize = 22.sp)
+                        }
+                    }
+                }
+            }
+        }
         if (pending.isEmpty()) {
             item { EmptyNote("Nothing waiting. When the kids check off a step, it shows up here for you to approve.") }
         } else {
             item {
                 GlowButton("Approve all ${pending.size}", HQ.sweep(HQ.Green), haptics) {
-                    haptics.success()
+                    haptics.celebrate()
+                    party.huge("+${Money.format(pending.sumOf { it.cents })}")
                     vm.approve(pending)
                 }
             }
@@ -291,7 +337,7 @@ private fun ApproveTab(vm: AppViewModel, kids: List<Member>, pending: List<Compl
                     IconButton(onClick = { haptics.error(); vm.reject(c) }) {
                         Icon(Icons.Filled.Close, contentDescription = "Not done", tint = HQ.Red)
                     }
-                    IconButton(onClick = { haptics.success(); vm.approve(listOf(c)) }) {
+                    IconButton(onClick = { haptics.success(); party.small(if (c.cents > 0) "+${Money.format(c.cents)}" else null); vm.approve(listOf(c)) }) {
                         Icon(Icons.Filled.Check, contentDescription = "Approve", tint = HQ.Green)
                     }
                 }

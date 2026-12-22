@@ -30,6 +30,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,12 +72,25 @@ fun WeatherScreen(vm: AppViewModel, weather: Weather?, family: Family?, back: Sc
             }
         }
         if (weather == null) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text(
-                    if (family?.latitude == null) "Mom or Dad: set your town in Menu → Family → Weather place." else "Getting the weather…",
-                    color = HQ.TextSecondary,
-                    textAlign = TextAlign.Center,
-                )
+            Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                if (family?.latitude == null) {
+                    // Set it right here: no hunting through menus.
+                    var place by remember { mutableStateOf("") }
+                    Text("🌤️", fontSize = 64.sp)
+                    FitText("Where do you live?", MaterialTheme.typography.headlineSmall)
+                    FitText("Type your town or ZIP code once. Parents can change it later in Family.", MaterialTheme.typography.bodyMedium, color = HQ.TextSecondary, textAlign = TextAlign.Center, maxLines = 2)
+                    Spacer(Modifier.height(14.dp))
+                    OutlinedTextField(
+                        value = place, onValueChange = { place = it.take(40) }, label = { Text("Town or ZIP code") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { if (place.isNotBlank()) { haptics.tap(); vm.setPlace(place) } }),
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    GlowButton("Set my weather", HQ.sweep(HQ.Cyan), haptics, enabled = place.isNotBlank()) { vm.setPlace(place) }
+                } else {
+                    Text("Getting the weather…", color = HQ.TextSecondary)
+                }
             }
             return@Column
         }
@@ -84,7 +104,7 @@ fun WeatherScreen(vm: AppViewModel, weather: Weather?, family: Family?, back: Sc
                 .padding(20.dp),
             verticalArrangement = Arrangement.SpaceEvenly,
         ) {
-            Text(weather.emoji, fontSize = 120.sp, modifier = Modifier.scale(pulse))
+            Text(weather.emoji, fontSize = 96.sp, lineHeight = 104.sp, modifier = Modifier.scale(pulse))
             Text(weather.feel, style = MaterialTheme.typography.displaySmall, color = skyColor)
             Text(
                 "${weather.nowF.toInt()}° now · high ${weather.highF.toInt()}° · low ${weather.lowF.toInt()}°" +
@@ -108,8 +128,8 @@ fun WeatherScreen(vm: AppViewModel, weather: Weather?, family: Family?, back: Sc
                         .border(1.dp, HQ.Cyan.copy(alpha = 0.7f), RoundedCornerShape(20.dp))
                         .padding(vertical = 14.dp),
                 ) {
-                    Text(emoji, fontSize = 40.sp)
-                    Text(name, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center, maxLines = 2)
+                    Text(emoji, fontSize = 36.sp)
+                    FitText(name, MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
                 }
             }
         }

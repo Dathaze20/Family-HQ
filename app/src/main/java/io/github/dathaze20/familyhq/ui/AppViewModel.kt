@@ -123,6 +123,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     init {
+        // Once per launch: fill in starter content that older families are missing.
+        viewModelScope.launch {
+            familyId.collect { fid ->
+                if (!fid.isNullOrEmpty()) runCatching { repo?.ensureStarters(fid) }
+            }
+        }
         viewModelScope.launch {
             family.map { it?.latitude to it?.longitude }.collect { (lat, _) -> if (lat != null) refreshWeather(force = true) }
         }
@@ -318,8 +324,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (force) _update.value = UpdateState.Checking
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) { updater.check(AppUpdater.GITHUB_REPO) }
-            // A quiet check only ever shows a found update; pressing the button shows the answer.
-            _update.value = if (!force && result !is UpdateState.Available) UpdateState.Idle else result
+            // A quiet check only ever shows a found update, and not one dismissed in the last day
+            // (the same rule as My Music and PocketPad). Pressing the button always shows the answer.
+            val hidden = result is UpdateState.Available && !force &&
+                prefs.getString(KEY_DISMISSED, null) == result.update.versionName &&
+                System.currentTimeMillis() - prefs.getLong(KEY_DISMISSED_AT, 0) < DAY_MS
+            _update.value = if (!force && (result !is UpdateState.Available || hidden)) UpdateState.Idle else result
         }
     }
 
@@ -354,8 +364,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun dismissUpdate() {
+        (_update.value as? UpdateState.Available)?.let {
+            prefs.edit().putString(KEY_DISMISSED, it.update.versionName).putLong(KEY_DISMISSED_AT, System.currentTimeMillis()).apply()
+        }
         _update.value = UpdateState.Idle
     }
+
+    private val prefs = app.getSharedPreferences("familyhq", android.content.Context.MODE_PRIVATE)
 
     // ---------- plumbing ----------
 
@@ -387,6 +402,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private companion object {
         const val UPDATE_INTERVAL_MS = 3 * 60 * 60 * 1000L
         const val WEATHER_INTERVAL_MS = 30 * 60 * 1000L
+        const val DAY_MS = 24 * 60 * 60 * 1000L
+        const val KEY_DISMISSED = "update_dismissed_version"
+        const val KEY_DISMISSED_AT = "update_dismissed_at"
     }
 
     override fun onCleared() {

@@ -33,6 +33,8 @@ import io.github.dathaze20.familyhq.data.Member
 import io.github.dathaze20.familyhq.data.Pin
 import io.github.dathaze20.familyhq.data.Role
 import java.time.LocalDate
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.unit.Dp
 import java.time.LocalTime
 import io.github.dathaze20.familyhq.data.Weather
 import io.github.dathaze20.familyhq.update.UpdateState
@@ -55,56 +57,78 @@ fun PickerScreen(
     var pinFor by remember { mutableStateOf<Member?>(null) }
     val ordered = members.sortedWith(compareBy({ it.role != Role.KID }, { it.order }, { it.name }))
 
-    Column(
-        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        // Weather on the left, the app's own update button on the right.
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            WeatherChip(weather, haptics) { vm.go(Screen.Weather(Screen.Picker)) }
-            Spacer(Modifier.weight(1f))
-            UpdateButton(update, vm, haptics)
+    val pick: (Member) -> Unit = { m ->
+        if (m.role == Role.KID) {
+            vm.go(Screen.KidHome(m.id))
+        } else if (m.pinHash == null) {
+            vm.go(Screen.Parent(m.id))
+        } else {
+            pinFor = m
         }
-        Spacer(Modifier.height(12.dp))
-        HolidayBanner(LocalDate.parse(today))
-        Spacer(Modifier.height(12.dp))
-        Text(familyName.uppercase(), style = MaterialTheme.typography.labelSmall, color = HQ.TextSecondary)
-        Spacer(Modifier.height(6.dp))
-        Text(greeting() + ". Who's here?", style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(24.dp))
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(28.dp),
-        ) {
-            ordered.forEach { m ->
-                ProfileCircle(m, haptics) {
-                    if (m.role == Role.KID) {
-                        vm.go(Screen.KidHome(m.id))
-                    } else if (m.pinHash == null) {
-                        vm.go(Screen.Parent(m.id))
-                    } else {
-                        pinFor = m
-                    }
-                }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp)) {
+        val wide = maxWidth > maxHeight
+        val short = maxHeight < 600.dp
+        // Circles size themselves: up to 104dp, smaller on narrow or short screens.
+        val perRow = if (wide) ordered.size.coerceAtLeast(1) else 2
+        val circle = minOf(
+            104.dp,
+            (maxWidth - 24.dp * perRow) / perRow - 8.dp,
+            if (wide) maxHeight * 0.32f else maxHeight * 0.16f,
+        ).coerceAtLeast(56.dp)
+        val rooms: @Composable (Modifier, Boolean) -> Unit = { m, vertical ->
+            val items: List<@Composable (Modifier) -> Unit> = listOf(
+                { mm -> Tile("🗓️", "Calendar", null, HQ.Violet, haptics, mm) { vm.go(Screen.Calendar(Screen.Picker, parent = false)) } },
+                { mm -> Tile("🧊", "Kitchen", null, HQ.Orange, haptics, mm) { vm.go(Screen.Kitchen(Screen.Picker, parent = false)) } },
+                { mm -> Tile("🎨", "Draw", null, HQ.Pink, haptics, mm) { vm.go(Screen.Draw(Screen.Picker, parent = false)) } },
+            )
+            if (vertical) {
+                Column(m, verticalArrangement = Arrangement.spacedBy(10.dp)) { items.forEach { it(Modifier.weight(1f).fillMaxWidth()) } }
+            } else {
+                Row(m, horizontalArrangement = Arrangement.spacedBy(10.dp)) { items.forEach { it(Modifier.weight(1f).fillMaxHeight()) } }
             }
         }
-        if (members.none { it.role == Role.KID }) {
-            Spacer(Modifier.height(36.dp))
-            Text(
-                "Tap your circle, then open Menu → Family to add the kids.",
-                color = HQ.TextSecondary,
-                textAlign = TextAlign.Center,
-            )
+
+        Row {
+            Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+                // Weather on the left, the app's own update button on the right.
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    WeatherChip(weather, haptics) { vm.go(Screen.Weather(Screen.Picker)) }
+                    Spacer(Modifier.weight(1f))
+                    UpdateButton(update, vm, haptics)
+                }
+                if (!short) {
+                    Spacer(Modifier.height(10.dp))
+                    HolidayBanner(LocalDate.parse(today))
+                    Spacer(Modifier.height(10.dp))
+                    FitText(familyName.uppercase(), MaterialTheme.typography.labelSmall, color = HQ.TextSecondary)
+                }
+                Spacer(Modifier.height(4.dp))
+                FitText(greeting() + ". Who's here?", MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center, maxLines = 2)
+                Spacer(Modifier.weight(0.4f))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(if (short) 8.dp else 20.dp),
+                ) {
+                    ordered.forEach { m -> ProfileCircle(m, circle, haptics) { pick(m) } }
+                }
+                if (members.none { it.role == Role.KID }) {
+                    Spacer(Modifier.height(16.dp))
+                    FitText("Tap your circle, then Menu → Family to add the kids.", MaterialTheme.typography.bodyMedium, color = HQ.TextSecondary, textAlign = TextAlign.Center, maxLines = 2)
+                }
+                Spacer(Modifier.weight(0.6f))
+                if (!wide) {
+                    rooms(Modifier.fillMaxWidth().height(if (short) 70.dp else 92.dp), false)
+                    Spacer(Modifier.height(6.dp))
+                }
+            }
+            if (wide) {
+                Spacer(Modifier.width(14.dp))
+                rooms(Modifier.width(minOf(150.dp, maxWidth * 0.2f)).fillMaxHeight().padding(vertical = 4.dp), true)
+            }
         }
-        Spacer(Modifier.weight(1f))
-        // Family rooms anyone can open without picking a profile.
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().height(92.dp)) {
-            Tile("📅", "Calendar", null, HQ.Violet, haptics, Modifier.weight(1f).fillMaxHeight()) { vm.go(Screen.Calendar(Screen.Picker, parent = false)) }
-            Tile("🧊", "Kitchen", null, HQ.Orange, haptics, Modifier.weight(1f).fillMaxHeight()) { vm.go(Screen.Kitchen(Screen.Picker, parent = false)) }
-            Tile("🎨", "Draw", null, HQ.Pink, haptics, Modifier.weight(1f).fillMaxHeight()) { vm.go(Screen.Draw(Screen.Picker, parent = false)) }
-        }
-        Spacer(Modifier.height(8.dp))
     }
 
     pinFor?.let { m ->
@@ -126,25 +150,25 @@ fun PickerScreen(
 }
 
 @Composable
-private fun ProfileCircle(m: Member, haptics: Haptics, onClick: () -> Unit) {
+private fun ProfileCircle(m: Member, size: Dp, haptics: Haptics, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.92f else 1f, spring(dampingRatio = 0.45f), label = "circle")
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .width(112.dp)
+            .width(size + 12.dp)
             .scale(scale)
             .clickable(interactionSource = interaction, indication = null) {
                 haptics.tap()
                 onClick()
             },
     ) {
-        Avatar(m.name, m.avatar, HQ.profileColor(m.colorIndex), size = 104.dp)
-        Spacer(Modifier.height(10.dp))
-        Text(m.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Avatar(m.name, m.avatar, HQ.profileColor(m.colorIndex), size = size, ring = if (size < 80.dp) 3.dp else 4.dp)
+        Spacer(Modifier.height(6.dp))
+        FitText(m.name, MaterialTheme.typography.titleMedium)
         if (m.role == Role.PARENT) {
-            Text("Parent", style = MaterialTheme.typography.labelSmall, color = HQ.TextSecondary)
+            FitText("Parent", MaterialTheme.typography.labelSmall, color = HQ.TextSecondary)
         }
     }
 }

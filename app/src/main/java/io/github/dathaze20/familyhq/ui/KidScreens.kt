@@ -19,6 +19,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -131,130 +136,157 @@ fun KidHomeScreen(
         speaker.say(reply)
     }
 
-    Column(
-        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
+    val askVoice: () -> Unit = {
+        haptics.tap()
+        val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Ask me something")
+        try {
+            listen.launch(i)
+        } catch (_: ActivityNotFoundException) {
+            answer = "" to "This phone has no voice typing installed."
+        }
+    }
+
+    val header: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { haptics.tick(); vm.go(Screen.Picker) }) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Switch profile")
             }
-            Avatar(kid.name, kid.avatar, color, size = 46.dp, ring = 3.dp)
+            Avatar(kid.name, kid.avatar, color, size = 44.dp, ring = 3.dp)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(greeting() + ",", color = HQ.TextSecondary, style = MaterialTheme.typography.bodySmall)
-                Text(kid.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                FitText(greeting() + ",", MaterialTheme.typography.bodySmall, color = HQ.TextSecondary)
+                FitText(kid.name, MaterialTheme.typography.titleLarge)
             }
             IconButton(
-                onClick = {
-                    haptics.tap()
-                    val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                        .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                        .putExtra(RecognizerIntent.EXTRA_PROMPT, "Ask me something")
-                    try {
-                        listen.launch(i)
-                    } catch (_: ActivityNotFoundException) {
-                        answer = "" to "This phone has no voice typing installed."
-                    }
-                },
+                onClick = askVoice,
                 modifier = Modifier.clip(CircleShape).background(color.copy(alpha = 0.18f)),
             ) { Icon(Icons.Filled.Mic, contentDescription = "Ask a question", tint = color) }
-            Spacer(Modifier.width(8.dp))
-            WeatherChip(weather, haptics) { vm.go(Screen.Weather(here)) }
+            Spacer(Modifier.width(6.dp))
+            WeatherChip(weather, haptics, compact = true) { vm.go(Screen.Weather(here)) }
         }
+    }
 
-        HolidayBanner(day, Modifier.align(Alignment.CenterHorizontally))
-
-        // Money and the goal, side by side.
+    val wallet: @Composable (Modifier) -> Unit = { m ->
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
+            modifier = m
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(24.dp))
                 .background(HQ.Surface)
                 .border(1.dp, HQ.Green.copy(alpha = 0.45f), RoundedCornerShape(24.dp))
-                .padding(16.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             Column(Modifier.weight(1f)) {
-                Text("MY MONEY", style = MaterialTheme.typography.labelSmall, color = HQ.TextSecondary)
-                Text(Money.format(balance), style = MaterialTheme.typography.displaySmall, color = HQ.Green)
-                if (waiting > 0) Text("+${Money.format(waiting)} waiting", color = HQ.Gold, style = MaterialTheme.typography.labelLarge)
+                FitText("MY MONEY", MaterialTheme.typography.labelSmall, color = HQ.TextSecondary)
+                CountUpMoney(balance, MaterialTheme.typography.displaySmall, HQ.Green)
+                if (waiting > 0) FitText("+${Money.format(waiting)} waiting", MaterialTheme.typography.labelLarge, color = HQ.Gold)
             }
+            Spacer(Modifier.width(10.dp))
             Column(
                 Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(16.dp))
+                    .background(HQ.Gold.copy(alpha = 0.08f))
                     .clickable { haptics.tap(); vm.go(Screen.Goals(kid.id)) }
-                    .padding(6.dp),
+                    .padding(8.dp),
             ) {
                 if (goal == null) {
-                    Text("🎯 Pick a goal", fontWeight = FontWeight.Bold)
-                    Text("See what your money gets you", color = HQ.TextSecondary, style = MaterialTheme.typography.bodySmall)
+                    FitText("🎯 Pick a goal", MaterialTheme.typography.titleMedium)
+                    FitText("See what it gets you", MaterialTheme.typography.bodySmall, color = HQ.TextSecondary)
                 } else {
-                    Text("${goal.emoji} ${goal.title}", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    FitText("${goal.emoji} ${goal.title}", MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(6.dp))
                     ProgressBar(Goals.progress(balance, goal), HQ.Gold, Modifier.fillMaxWidth().height(10.dp))
                     Spacer(Modifier.height(4.dp))
                     val need = (goal.cents - balance).coerceAtLeast(0)
-                    Text(
-                        if (need == 0L) "You can get it!" else "${Money.format(need)} to go",
-                        color = HQ.Gold,
-                        style = MaterialTheme.typography.labelLarge,
-                    )
+                    FitText(if (need == 0L) "You can get it!" else "${Money.format(need)} to go", MaterialTheme.typography.labelLarge, color = HQ.Gold)
                 }
             }
         }
+    }
 
-        // What to do right now.
-        val (nowDone, nowTotal) = count(now)
-        val ringP by animateFloatAsState(if (nowTotal == 0) 0f else nowDone.toFloat() / nowTotal, tween(600), label = "ring")
+    val (nowDone, nowTotal) = count(now)
+    val ringP by animateFloatAsState(if (nowTotal == 0) 0f else nowDone.toFloat() / nowTotal, tween(700), label = "ring")
+    val breathe by rememberInfiniteTransition(label = "now").animateFloat(
+        0.35f, 0.95f, infiniteRepeatable(tween(1400), RepeatMode.Reverse), label = "nowA",
+    )
+    val nowCard: @Composable () -> Unit = {
+        val unfinished = nowTotal > 0 && nowDone < nowTotal
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(24.dp))
                 .background(HQ.Surface)
-                .border(1.dp, color.copy(alpha = 0.55f), RoundedCornerShape(24.dp))
-                .clickable(enabled = nowTotal > 0) { haptics.tap(); vm.go(Screen.Mission(kid.id, now)) }
-                .padding(14.dp),
+                .border(if (unfinished) 2.dp else 1.dp, color.copy(alpha = if (unfinished) breathe else 0.5f), RoundedCornerShape(24.dp))
+                .clickable { haptics.tap(); vm.go(Screen.Mission(kid.id, now)) }
+                .padding(12.dp),
         ) {
-            Ring(ringP, color, "$nowDone/$nowTotal", 62.dp)
-            Spacer(Modifier.width(14.dp))
+            Ring(ringP, color, "$nowDone/$nowTotal", 58.dp)
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(Routines.label(now), style = MaterialTheme.typography.titleLarge)
-                Text(
+                FitText(Routines.label(now), MaterialTheme.typography.titleLarge)
+                FitText(
                     when {
                         nowTotal == 0 -> "Nothing here yet."
                         nowDone == nowTotal -> "All done. Nice work!"
-                        else -> "${nowTotal - nowDone} left. Tap to go."
+                        else -> "${nowTotal - nowDone} left. Tap to go!"
                     },
+                    MaterialTheme.typography.bodyMedium,
                     color = HQ.TextSecondary,
                 )
             }
             Text(if (nowDone == nowTotal && nowTotal > 0) "🏆" else "▶", fontSize = 26.sp, color = color)
         }
+    }
 
-        // Every room, as tiles that fill whatever screen is left.
-        val (mD, mT) = count(Routines.MORNING)
-        val (aD, aT) = count(Routines.AFTERNOON)
-        val jobsLeft = list(Routines.JOBS).filter { it.id !in done }.sumOf { it.cents }
-        val (rD, rT) = count(Routines.READY)
-        val tiles: List<@Composable (Modifier) -> Unit> = listOf(
-            { m -> Tile("🌅", "Morning", "$mD/$mT", color, haptics, m, glow = now == Routines.MORNING) { vm.go(Screen.Mission(kid.id, Routines.MORNING)) } },
-            { m -> Tile("📚", "Afternoon", "$aD/$aT", color, haptics, m, glow = now == Routines.AFTERNOON) { vm.go(Screen.Mission(kid.id, Routines.AFTERNOON)) } },
-            { m -> Tile("💪", "Jobs", if (jobsLeft > 0) "+${Money.format(jobsLeft)}" else "Done", HQ.Green, haptics, m) { vm.go(Screen.Mission(kid.id, Routines.JOBS)) } },
-            { m -> Tile("🎒", "Ready", "$rD/$rT", HQ.Cyan, haptics, m, glow = now == Routines.READY) { vm.go(Screen.Mission(kid.id, Routines.READY)) } },
-            { m -> Tile("📅", "Calendar", nextEvent?.let { Calendar.whenLabel(it.date, day) }, HQ.Violet, haptics, m) { vm.go(Screen.Calendar(here, parent = false)) } },
-            { m -> Tile(weather?.emoji ?: "🌤️", "Weather", weather?.feel, HQ.Cyan, haptics, m) { vm.go(Screen.Weather(here)) } },
-            { m -> Tile("🎯", "Goals", goal?.let { "${(Goals.progress(balance, it) * 100).toInt()}%" }, HQ.Gold, haptics, m) { vm.go(Screen.Goals(kid.id)) } },
-            { m -> Tile("🧊", "Fridge", null, HQ.Orange, haptics, m) { vm.go(Screen.Kitchen(here, parent = false)) } },
-            { m -> Tile("🎨", "Draw", null, HQ.Pink, haptics, m) { vm.go(Screen.Draw(here, parent = false)) } },
-        )
-        Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            tiles.chunked(3).forEach { row ->
+    val (mD, mT) = count(Routines.MORNING)
+    val (aD, aT) = count(Routines.AFTERNOON)
+    val jobsLeft = list(Routines.JOBS).filter { it.id !in done }.sumOf { it.cents }
+    val (rD, rT) = count(Routines.READY)
+    val tiles: List<@Composable (Modifier) -> Unit> = listOf(
+        { m -> Tile("🌅", "Morning", "$mD/$mT", color, haptics, m, glow = now == Routines.MORNING && mD < mT) { vm.go(Screen.Mission(kid.id, Routines.MORNING)) } },
+        { m -> Tile("📚", "Afternoon", "$aD/$aT", color, haptics, m, glow = now == Routines.AFTERNOON && aD < aT) { vm.go(Screen.Mission(kid.id, Routines.AFTERNOON)) } },
+        { m -> Tile("💪", "Jobs", if (jobsLeft > 0) "+${Money.format(jobsLeft)}" else "Done", HQ.Green, haptics, m) { vm.go(Screen.Mission(kid.id, Routines.JOBS)) } },
+        { m -> Tile("🎒", "Ready", "$rD/$rT", HQ.Cyan, haptics, m, glow = now == Routines.READY && rD < rT) { vm.go(Screen.Mission(kid.id, Routines.READY)) } },
+        { m -> Tile("🗓️", "Calendar", nextEvent?.let { Calendar.whenLabel(it.date, day) }, HQ.Violet, haptics, m) { vm.go(Screen.Calendar(here, parent = false)) } },
+        { m -> Tile(weather?.emoji ?: "🌤️", "Weather", weather?.feel, HQ.Cyan, haptics, m) { vm.go(Screen.Weather(here)) } },
+        { m -> Tile("🎯", "Goals", goal?.let { "${(Goals.progress(balance, it) * 100).toInt()}%" }, HQ.Gold, haptics, m) { vm.go(Screen.Goals(kid.id)) } },
+        { m -> Tile("🧊", "Fridge", null, HQ.Orange, haptics, m) { vm.go(Screen.Kitchen(here, parent = false)) } },
+        { m -> Tile("🎨", "Draw", null, HQ.Pink, haptics, m) { vm.go(Screen.Draw(here, parent = false)) } },
+    )
+    val grid: @Composable (Modifier, Int) -> Unit = { m, cols ->
+        Column(m.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            tiles.chunked(cols).forEach { row ->
                 Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { tile -> tile(Modifier.weight(1f).fillMaxHeight()) }
+                    repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
                 }
+            }
+        }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 6.dp)) {
+        if (maxWidth > maxHeight) {
+            // Landscape or a tablet: info on the left, rooms on the right.
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    header()
+                    HolidayBanner(day, Modifier.align(Alignment.CenterHorizontally))
+                    wallet(Modifier)
+                    nowCard()
+                }
+                grid(Modifier.weight(1.1f).fillMaxHeight(), 3)
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                header()
+                if (maxHeight > 560.dp) HolidayBanner(day, Modifier.align(Alignment.CenterHorizontally))
+                wallet(Modifier)
+                nowCard()
+                grid(Modifier.weight(1f), 3)
             }
         }
     }
@@ -335,13 +367,25 @@ private fun StepByStep(
     val current = mine.firstOrNull { it.id == picked && it.id !in done } ?: Routine.nextTask(mine, done)
     val step = mine.indexOfFirst { it.id == current?.id }
     var shooting by remember { mutableStateOf<Task?>(null) }
+    val party = LocalCelebrate.current
+    // Done: a burst and the money floating up. The last step: the big one.
+    fun cheer(t: Task) {
+        val last = mine.count { it.id !in done } <= 1
+        if (last) {
+            haptics.celebrate()
+            party.huge(if (t.cents > 0) "+${Money.format(t.cents)}" else "🏆")
+        } else {
+            haptics.success()
+            party.small(if (t.cents > 0) "+${Money.format(t.cents)}" else null)
+        }
+    }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val t = shooting
         shooting = null
         if (ok && t != null) {
             val proof = ProofCamera.collect(context)
             if (proof != null) {
-                haptics.success()
+                cheer(t)
                 vm.markDone(kid.id, t, proof)
             } else {
                 haptics.error()
@@ -386,13 +430,14 @@ private fun StepByStep(
             }
         }
 
-        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            val emojiSp = (maxHeight.value * 0.22f).coerceIn(36f, 88f)
             AnimatedContent(
                 targetState = current,
                 transitionSpec = { (slideInHorizontally { it } + fadeIn()) togetherWith (slideOutHorizontally { -it } + fadeOut()) },
                 label = "card",
             ) { task ->
-                if (task == null) MissionComplete(color, routine) else TaskCard(task, color, step + 1, mine.size, speaker, haptics)
+                if (task == null) MissionComplete(color, routine, emojiSp) else TaskCard(task, color, step + 1, mine.size, speaker, haptics, emojiSp)
             }
         }
 
@@ -408,7 +453,7 @@ private fun StepByStep(
                 }
             }
             else -> GlowButton("Done!", HQ.sweep(color), haptics, height = 72.dp) {
-                haptics.success()
+                cheer(current)
                 vm.markDone(kid.id, current)
             }
         }
@@ -416,19 +461,19 @@ private fun StepByStep(
 }
 
 @Composable
-private fun TaskCard(task: Task, color: Color, number: Int, total: Int, speaker: Speaker, haptics: Haptics) {
+private fun TaskCard(task: Task, color: Color, number: Int, total: Int, speaker: Speaker, haptics: Haptics, emojiSp: Float) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(HQ.Surface).padding(24.dp),
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(HQ.Surface).padding(horizontal = 20.dp, vertical = 16.dp),
     ) {
         Text("STEP $number OF $total", style = MaterialTheme.typography.labelSmall, color = color)
         Spacer(Modifier.height(12.dp))
-        Text(task.emoji, fontSize = 88.sp)
-        Spacer(Modifier.height(12.dp))
-        Text(task.title, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+        Text(task.emoji, fontSize = emojiSp.sp, lineHeight = (emojiSp * 1.1f).sp)
+        Spacer(Modifier.height(10.dp))
+        FitText(task.title, MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center, maxLines = 2)
         if (task.detail.isNotBlank()) {
-            Spacer(Modifier.height(8.dp))
-            Text(task.detail, color = HQ.TextSecondary, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
+            Spacer(Modifier.height(6.dp))
+            FitText(task.detail, MaterialTheme.typography.bodyLarge, color = HQ.TextSecondary, textAlign = TextAlign.Center, maxLines = 3)
         }
         Spacer(Modifier.height(14.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -444,9 +489,9 @@ private fun TaskCard(task: Task, color: Color, number: Int, total: Int, speaker:
 }
 
 @Composable
-private fun MissionComplete(color: Color, routine: String) {
+private fun MissionComplete(color: Color, routine: String, emojiSp: Float) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("🏆", fontSize = 104.sp)
+        Text("🏆", fontSize = (emojiSp * 1.2f).sp, lineHeight = (emojiSp * 1.3f).sp)
         Spacer(Modifier.height(12.dp))
         Text(if (routine == Routines.JOBS) "All jobs done!" else "Mission complete!", style = MaterialTheme.typography.headlineMedium, color = color)
         Spacer(Modifier.height(8.dp))
@@ -468,6 +513,7 @@ private fun ReadyChecklist(
     modifier: Modifier,
 ) {
     val left = mine.filter { it.id !in done }
+    val party = LocalCelebrate.current
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -506,7 +552,7 @@ private fun ReadyChecklist(
                                         haptics.tick()
                                         vm.undo(kid.id, t)
                                     } else {
-                                        haptics.success()
+                                        if (left.size <= 1) { haptics.celebrate(); party.huge("🚀") } else { haptics.success(); party.small() }
                                         vm.markDone(kid.id, t)
                                     }
                                 }
@@ -514,7 +560,7 @@ private fun ReadyChecklist(
                         ) {
                             Text(t.emoji, fontSize = 28.sp)
                             Spacer(Modifier.width(8.dp))
-                            Text(t.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 2)
+                            FitText(t.title, MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 2)
                             Text(if (isDone) "✓" else "", color = color, fontSize = 24.sp, fontWeight = FontWeight.Black)
                         }
                     }

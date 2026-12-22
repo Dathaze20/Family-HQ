@@ -35,6 +35,17 @@ class Haptics(context: Context) {
         }
     }
 
+    /** A rising triple for finishing a whole mission or cashing in a goal. */
+    fun celebrate() {
+        val v = vibrator ?: return
+        val times = longArrayOf(0, 20, 60, 24, 60, 30, 90, 60)
+        if (v.hasAmplitudeControl()) {
+            v.vibrate(VibrationEffect.createWaveform(times, intArrayOf(0, 110, 0, 170, 0, 230, 0, 255), -1))
+        } else {
+            v.vibrate(VibrationEffect.createWaveform(times, -1))
+        }
+    }
+
     fun error() = predefined(VibrationEffect.EFFECT_DOUBLE_CLICK, 40, 255)
 
     /** Predefined effects need Android 10; Android 9 gets a short one-shot instead. */

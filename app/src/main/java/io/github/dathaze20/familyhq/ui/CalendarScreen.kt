@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -84,7 +86,10 @@ fun CalendarScreen(vm: AppViewModel, events: List<FamilyEvent>, today: String, b
     val all = remember(events, today) { Calendar.merged(events, day) }
     val shown = selected?.let { Calendar.on(all, it) } ?: Calendar.upcoming(all, day, 12)
 
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 12.dp)) {
+    BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 12.dp)) {
+    // Day cells shrink so the month never pushes the list off a short or sideways screen.
+    val cellH = minOf((maxWidth / 7) / 1.15f, (maxHeight * 0.5f) / 6)
+    Column(Modifier.fillMaxSize()) {
         RoomHeader("Calendar", haptics, { vm.go(back) }) {
             if (parent) {
                 IconButton(onClick = { haptics.tap(); adding = true }) { Icon(Icons.Filled.Add, contentDescription = "Add to calendar", tint = HQ.Cyan) }
@@ -112,7 +117,7 @@ fun CalendarScreen(vm: AppViewModel, events: List<FamilyEvent>, today: String, b
         Calendar.monthGrid(month).forEach { week ->
             Row(Modifier.fillMaxWidth()) {
                 week.forEach { d ->
-                    Box(Modifier.weight(1f).aspectRatio(1.15f).padding(2.dp)) {
+                    Box(Modifier.weight(1f).height(cellH).padding(2.dp)) {
                         if (d != null) {
                             val onDay = Calendar.on(all, d)
                             val isToday = d == day
@@ -180,6 +185,7 @@ fun CalendarScreen(vm: AppViewModel, events: List<FamilyEvent>, today: String, b
                 }
             }
         }
+    }
     }
 
     if (adding) {

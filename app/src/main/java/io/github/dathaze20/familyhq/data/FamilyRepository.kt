@@ -171,6 +171,7 @@ class FamilyRepository(private val db: FirebaseFirestore) {
                 "joinCode" to code,
                 "parentUids" to listOf(uid),
                 "createdAt" to FieldValue.serverTimestamp(),
+                "seeded" to SEEDABLE,
             ),
         )
         batch.set(db.collection("joinCodes").document(code), mapOf("familyId" to fid))
@@ -299,6 +300,39 @@ class FamilyRepository(private val db: FirebaseFirestore) {
 
     suspend fun setTaskPhoto(fid: String, taskId: String, needsPhoto: Boolean) {
         family(fid).collection("tasks").document(taskId).update("needsPhoto", needsPhoto).await()
+    }
+
+    /**
+     * Families made before a feature existed get its starter content once: afternoon steps, jobs,
+     * Ready to Go and the kitchen. Each is recorded in "seeded", so if a parent later deletes
+     * everything on purpose it never comes back by itself.
+     */
+    suspend fun ensureStarters(fid: String) {
+        val fam = family(fid).get().await()
+        if (!fam.exists()) return
+        val seeded = (fam.get("seeded") as? List<*>)?.filterIsInstance<String>()?.toSet() ?: emptySet()
+        val missing = SEEDABLE.filter { it !in seeded }
+        if (missing.isEmpty()) return
+        val tasks = family(fid).collection("tasks").get().await().documents
+        val have = tasks.mapNotNull { it.getString("routine") }.toSet()
+        var order = (tasks.maxOfOrNull { it.getLong("order") ?: 0L } ?: 0L).toInt() + 1
+        val batch = db.batch()
+        for (r in missing) {
+            if (r == KITCHEN) {
+                if (family(fid).collection("kitchen").limit(1).get().await().isEmpty) {
+                    Kitchen.starters.forEach { (emoji, name, place) ->
+                        batch.set(
+                            family(fid).collection("kitchen").document(),
+                            mapOf("name" to name, "emoji" to emoji, "place" to place, "stock" to Stock.FULL.name),
+                        )
+                    }
+                }
+            } else if (r !in have) {
+                DefaultRoutine.forRoutine(r).forEach { seed -> batch.set(family(fid).collection("tasks").document(), seedMap(seed, r, order++)) }
+            }
+        }
+        batch.update(family(fid), "seeded", FieldValue.arrayUnion(*missing.toTypedArray()))
+        batch.commit().await()
     }
 
     // ---------- weather place ----------
@@ -468,5 +502,7 @@ class FamilyRepository(private val db: FirebaseFirestore) {
     private companion object {
         const val TAG = "FamilyRepository"
         const val MAX_STROKES = 600L
+        const val KITCHEN = "kitchen"
+        val SEEDABLE = Routines.all + KITCHEN
     }
 }

@@ -9,6 +9,7 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -33,6 +34,7 @@ fun AppRoot(vm: AppViewModel) {
     val context = LocalContext.current
     val haptics = remember { Haptics(context) }
     val speaker = remember { Speaker(context) }
+    val party = remember { Celebrate() }
     DisposableEffect(Unit) { onDispose { speaker.shutdown() } }
 
     val uid by vm.uid.collectAsState()
@@ -55,6 +57,7 @@ fun AppRoot(vm: AppViewModel) {
     val grocery by vm.grocery.collectAsState()
     val strokes by vm.strokes.collectAsState()
 
+    CompositionLocalProvider(LocalCelebrate provides party) {
     Box(
         Modifier
             .fillMaxSize()
@@ -114,6 +117,8 @@ fun AppRoot(vm: AppViewModel) {
             }
         }
 
+        CelebrationLayer(party)
+
         // Kids' screens stay clean; the update banner shows on the profile picker and parent area.
         if (uid != null && (screen is Screen.Picker || screen is Screen.Parent)) {
             UpdateBanner(
@@ -134,6 +139,7 @@ fun AppRoot(vm: AppViewModel) {
                 action = { TextButton(onClick = { vm.clearMessage() }) { Text("OK") } },
             ) { Text(text) }
         }
+    }
     }
 }
 

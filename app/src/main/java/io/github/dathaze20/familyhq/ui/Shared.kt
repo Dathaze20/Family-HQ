@@ -16,6 +16,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -57,12 +58,15 @@ fun RoomHeader(title: String, haptics: Haptics, onBack: () -> Unit, trailing: @C
         IconButton(onClick = { haptics.tick(); onBack() }) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
         }
-        Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f).padding(start = 4.dp))
+        FitText(title, MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f).padding(start = 4.dp))
         trailing()
     }
 }
 
-/** A square-ish launcher tile: big emoji, a label, and an optional status line. */
+/**
+ * A launcher tile: big emoji, a label, and an optional status line. Sizes itself to whatever space
+ * it gets, so a 3x3 grid fits a small phone with big fonts as well as a large one.
+ */
 @Composable
 fun Tile(
     emoji: String,
@@ -76,28 +80,26 @@ fun Tile(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.94f else 1f, spring(dampingRatio = 0.5f), label = "tile")
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+    val scale by animateFloatAsState(if (pressed) 0.9f else 1f, spring(dampingRatio = 0.4f, stiffness = 600f), label = "tile")
+    val pulse by rememberInfiniteTransition(label = "glow").animateFloat(
+        0.55f, 1f, infiniteRepeatable(tween(1100), RepeatMode.Reverse), label = "glowA",
+    )
+    BoxWithConstraints(
         modifier = modifier
             .scale(scale)
             .clip(RoundedCornerShape(22.dp))
-            .background(if (glow) accent.copy(alpha = 0.18f) else HQ.Surface)
-            .border(1.dp, accent.copy(alpha = if (glow) 0.9f else 0.35f), RoundedCornerShape(22.dp))
+            .background(if (glow) accent.copy(alpha = 0.16f) else HQ.Surface)
+            .border(if (glow) 2.dp else 1.dp, accent.copy(alpha = if (glow) pulse else 0.35f), RoundedCornerShape(22.dp))
             .clickable(interactionSource = interaction, indication = null) { haptics.tap(); onClick() }
-            .padding(6.dp),
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Text(emoji, fontSize = 30.sp)
-        Text(
-            label,
-            style = MaterialTheme.typography.labelLarge,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (status != null) {
-            Text(status, color = accent, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+        val h = maxHeight.value
+        val emojiSp = (h * if (status != null) 0.36f else 0.44f).coerceIn(16f, 44f)
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Text(emoji, fontSize = emojiSp.sp, lineHeight = (emojiSp * 1.1f).sp)
+            FitText(label, MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
+            if (status != null) FitText(status, MaterialTheme.typography.labelSmall, color = accent, textAlign = TextAlign.Center)
         }
     }
 }
@@ -106,9 +108,9 @@ fun Tile(
 @Composable
 fun HolidayBanner(today: LocalDate, modifier: Modifier = Modifier) {
     val banner = remember(today) { Seasons.look(today).banner } ?: return
-    Text(
+    FitText(
         banner,
-        style = MaterialTheme.typography.labelLarge,
+        MaterialTheme.typography.labelLarge,
         color = HQ.Gold,
         textAlign = TextAlign.Center,
         modifier = modifier
@@ -119,23 +121,23 @@ fun HolidayBanner(today: LocalDate, modifier: Modifier = Modifier) {
     )
 }
 
-/** The top-right weather: a picture and a word, no numbers. */
+/** The top-right weather: a picture and a word, no numbers. [compact] shows just the picture. */
 @Composable
-fun WeatherChip(weather: Weather?, haptics: Haptics, onClick: () -> Unit) {
+fun WeatherChip(weather: Weather?, haptics: Haptics, compact: Boolean = false, onClick: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .clip(RoundedCornerShape(50))
             .background(HQ.SurfaceRaised)
             .clickable { haptics.tap(); onClick() }
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = if (compact) 10.dp else 12.dp, vertical = 6.dp),
     ) {
         Text(weather?.emoji ?: "🌤️", fontSize = 22.sp)
-        Spacer(Modifier.width(6.dp))
-        Column {
-            Text(weather?.feel ?: "Weather", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
-            if (weather != null) {
-                Text(weather.outfit.joinToString("") { it.first }, fontSize = 13.sp)
+        if (!compact) {
+            Spacer(Modifier.width(6.dp))
+            Column {
+                Text(weather?.feel ?: "Set weather", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                if (weather != null) Text(weather.outfit.joinToString("") { it.first }, fontSize = 13.sp, maxLines = 1)
             }
         }
     }

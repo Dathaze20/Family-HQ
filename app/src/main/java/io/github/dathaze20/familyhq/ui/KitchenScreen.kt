@@ -99,24 +99,29 @@ fun KitchenScreen(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
             tabs.forEachIndexed { i, t ->
-                val label = if (t == "list") "🛒 List" + if (needed.isNotEmpty() || grocery.any { !it.done }) " •" else "" else when (t) {
-                    "fridge" -> "🧊 Fridge"
-                    "freezer" -> "❄️ Freezer"
-                    else -> "🥫 Pantry"
+                val (emoji, label) = when (t) {
+                    "list" -> "🛒" to "List"
+                    "fridge" -> "🧊" to "Fridge"
+                    "freezer" -> "❄️" to "Freezer"
+                    else -> "🥫" to "Pantry"
                 }
-                Text(
-                    label,
-                    style = MaterialTheme.typography.labelLarge,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    color = if (i == tab) HQ.Ground else HQ.TextPrimary,
+                val count = if (t == "list") needed.size + grocery.count { !it.done } else 0
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(50))
+                        .clip(RoundedCornerShape(18.dp))
                         .background(if (i == tab) HQ.Orange else HQ.Surface)
                         .clickable { haptics.tick(); tab = i }
-                        .padding(vertical = 10.dp),
-                )
+                        .padding(vertical = 6.dp, horizontal = 4.dp),
+                ) {
+                    Text(emoji, fontSize = 22.sp)
+                    FitText(
+                        if (count > 0) "$label $count" else label,
+                        MaterialTheme.typography.labelLarge,
+                        color = if (i == tab) HQ.Ground else HQ.TextPrimary,
+                    )
+                }
             }
         }
         Spacer(Modifier.padding(4.dp))
@@ -129,7 +134,7 @@ fun KitchenScreen(
                 Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Spacer(Modifier.padding(20.dp))
                     Text("Nothing here yet.", color = HQ.TextSecondary)
-                    if (parent && items.isEmpty()) {
+                    if (items.isEmpty()) {
                         TextButton(onClick = { haptics.tap(); vm.addKitchenStarters() }) { Text("Add starters: milk, eggs, bread…") }
                     }
                 }
