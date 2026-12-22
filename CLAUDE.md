@@ -40,7 +40,9 @@ family calendar with automatic US holidays; visual weather with what to wear (Op
 by parents in Family); seasonal backdrop and holiday banners; Ready to Go checklist (cold gear hides
 on warm days); afternoon routine and extra paid jobs; kitchen (fridge, freezer, pantry) feeding a
 shopping list; live family drawing board; voice questions (weather, money, what's next, what's
-coming up); in-app updater with a button on the profile screen and in the parent menu.
+coming up); in-app updater with a button on the profile screen and in the parent menu; school vs
+no-school days (weekends, closing holidays, Day off events with an end date for breaks) with a free
+Fun routine on days off; per-step parent voice notes (AAC in the task doc, family-private).
 
 Still to do:
 1. Home screen widget.
