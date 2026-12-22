@@ -85,6 +85,7 @@ import io.github.dathaze20.familyhq.data.Task
 import io.github.dathaze20.familyhq.data.Voice
 import io.github.dathaze20.familyhq.data.Weather
 import java.time.LocalDate
+import kotlinx.coroutines.launch
 import java.time.LocalTime
 
 /** A kid's own home. Everything on one screen: money, goal, what to do now, and every room. */
@@ -398,49 +399,67 @@ fun MissionScreen(
         } else if (Routines.isFree(routine)) {
             ReadyChecklist(vm, kid, routine, mine, done, color, weather, haptics, speaker, Modifier.weight(1f))
         } else {
-            // The last step still waiting for a parent can be taken back if it was tapped by accident.
-            val waitingIds = todayCompletions
-                .filter { it.kidId == kid.id && it.status == io.github.dathaze20.familyhq.data.CompletionStatus.PENDING }
-                .map { it.taskId }.toSet()
-            val takeBack = mine.lastOrNull { it.id in waitingIds }
-            StepByStep(vm, kid, routine, mine, done, takeBack, color, haptics, speaker, Modifier.weight(1f))
+            // Each step's state today: waiting for a parent, approved, or not done yet (absent).
+            val status = todayCompletions
+                .filter { it.kidId == kid.id && it.status != io.github.dathaze20.familyhq.data.CompletionStatus.REJECTED }
+                .associate { it.taskId to it.status }
+            StepByStep(vm, kid, routine, mine, status, color, haptics, speaker, Modifier.weight(1f))
         }
     }
 }
 
+/**
+ * Every step as a swipeable card: swipe left and right (or tap a dash at the top) to see what's
+ * next and pick any step, in any order. Done steps stay in the deck with a big check, so a kid
+ * can always see what's finished and what's left. Done jumps to the next unfinished step.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun StepByStep(
     vm: AppViewModel,
     kid: Member,
     routine: String,
     mine: List<Task>,
-    done: Set<String>,
-    takeBack: Task?,
+    status: Map<String, io.github.dathaze20.familyhq.data.CompletionStatus>,
     color: Color,
     haptics: Haptics,
     speaker: Speaker,
     modifier: Modifier,
 ) {
     val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val done = status.keys
+    val left = mine.count { it.id !in done }
+    val pager = androidx.compose.foundation.pager.rememberPagerState(
+        initialPage = mine.indexOfFirst { it.id !in done }.coerceAtLeast(0),
+    ) { mine.size }
+    val page = pager.currentPage.coerceIn(0, (mine.size - 1).coerceAtLeast(0))
+    val current = mine.getOrNull(page)
     var confirmUndo by remember { mutableStateOf<Task?>(null) }
-    // Jobs can be done in any order, so the kid picks; routines go in order.
-    var picked by remember { mutableStateOf<String?>(null) }
-    val current = mine.firstOrNull { it.id == picked && it.id !in done } ?: Routine.nextTask(mine, done)
-    val step = mine.indexOfFirst { it.id == current?.id }
     // Survives Android closing the app while the camera is open, so the photo isn't lost.
     var shootingId by rememberSaveable { mutableStateOf<String?>(null) }
     var cameraTrouble by remember { mutableStateOf(false) }
     val party = LocalCelebrate.current
+
+    // A little tick as each card settles under the finger.
+    androidx.compose.runtime.LaunchedEffect(pager.settledPage) { haptics.tick() }
+
+    fun nextUndone(after: Task) {
+        val i = mine.indexOf(after)
+        val next = (mine.drop(i + 1) + mine.take(i)).firstOrNull { it.id !in done && it.id != after.id }
+        if (next != null) scope.launch { pager.animateScrollToPage(mine.indexOf(next)) }
+    }
+
     // Done: a burst and the money floating up. The last step: the big one.
     fun cheer(t: Task) {
-        val last = mine.count { it.id !in done } <= 1
-        if (last) {
+        if (left <= 1) {
             haptics.celebrate()
             party.huge(if (t.cents > 0) "+${Money.format(t.cents)} ⏳" else "🏆")
         } else {
             haptics.success()
             // The hourglass: earned, waiting for Mom or Dad's OK.
             party.small(if (t.cents > 0) "+${Money.format(t.cents)} ⏳" else null)
+            nextUndone(t)
         }
     }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
@@ -458,70 +477,62 @@ private fun StepByStep(
         }
     }
 
+    if (left == 0) {
+        Column(modifier) {
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                MissionComplete(color, routine, (maxHeight.value * 0.22f).coerceIn(36f, 88f))
+            }
+            GlowButton("Back to my home", HQ.sweep(color), haptics) { vm.go(Screen.KidHome(kid.id)) }
+        }
+        return
+    }
+
     Column(modifier) {
         Spacer(Modifier.height(6.dp))
+        // The map of the mission: a dash per step. Filled = done, wide = the one on screen.
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
             mine.forEachIndexed { i, t ->
+                val isDone = t.id in done
                 Box(
                     Modifier
-                        .height(8.dp)
-                        .weight(if (i == step) 2f else 1f)
+                        .height(if (i == page) 12.dp else 10.dp)
+                        .weight(if (i == page) 2f else 1f)
                         .clip(CircleShape)
-                        .clickable(enabled = routine == Routines.JOBS && t.id !in done) { haptics.tick(); picked = t.id }
                         .background(
                             when {
-                                t.id in done -> color
-                                i == step -> color.copy(alpha = 0.55f)
+                                isDone -> HQ.Green
+                                i == page -> color
                                 else -> HQ.Outline
                             },
-                        ),
+                        )
+                        .border(if (i == page && isDone) 2.dp else 0.dp, color, CircleShape)
+                        .clickable { haptics.tick(); scope.launch { pager.animateScrollToPage(i) } },
                 )
             }
         }
-        if (routine == Routines.JOBS) {
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                mine.filter { it.id !in done }.take(5).forEach { t ->
-                    Text(
-                        t.emoji,
-                        fontSize = 26.sp,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (t.id == current?.id) color.copy(alpha = 0.3f) else HQ.Surface)
-                            .clickable { haptics.tick(); picked = t.id }
-                            .padding(8.dp),
-                    )
+        Spacer(Modifier.height(6.dp))
+        FitText(
+            "${mine.size - left} done · $left to go · swipe to see them all",
+            MaterialTheme.typography.labelLarge,
+            color = HQ.TextSecondary,
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+        )
+
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val emojiSp = (maxHeight.value * 0.2f).coerceIn(36f, 84f)
+            androidx.compose.foundation.pager.HorizontalPager(
+                state = pager,
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp),
+                pageSpacing = 10.dp,
+                modifier = Modifier.fillMaxSize(),
+            ) { i ->
+                val t = mine[i]
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    TaskCard(t, color, i + 1, mine.size, speaker, haptics, emojiSp, status[t.id])
                 }
             }
         }
 
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            val emojiSp = (maxHeight.value * 0.22f).coerceIn(36f, 88f)
-            AnimatedContent(
-                targetState = current,
-                transitionSpec = { (slideInHorizontally { it } + fadeIn()) togetherWith (slideOutHorizontally { -it } + fadeOut()) },
-                label = "card",
-            ) { task ->
-                if (task == null) MissionComplete(color, routine, emojiSp) else TaskCard(task, color, step + 1, mine.size, speaker, haptics, emojiSp)
-            }
-        }
-
-        if (takeBack != null) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .padding(bottom = 8.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(HQ.SurfaceRaised)
-                    .clickable { haptics.tick(); confirmUndo = takeBack }
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-            ) {
-                Text("↩", color = HQ.Gold, fontWeight = FontWeight.Black)
-                Spacer(Modifier.width(8.dp))
-                FitText("Oops! Undo \"${takeBack.title}\"", MaterialTheme.typography.labelLarge, color = HQ.TextSecondary)
-            }
-        }
         confirmUndo?.let { t ->
             AlertDialog(
                 onDismissRequest = { confirmUndo = null },
@@ -539,8 +550,21 @@ private fun StepByStep(
                 confirmButton = { TextButton(onClick = { cameraTrouble = false }) { Text("Try again") } },
             )
         }
+
+        val st = current?.let { status[it.id] }
         when {
-            current == null -> GlowButton("Back to my home", HQ.sweep(color), haptics) { vm.go(Screen.KidHome(kid.id)) }
+            current == null -> Unit
+            st == io.github.dathaze20.familyhq.data.CompletionStatus.PENDING -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Already done and waiting: move on, or take it back if it was an accident.
+                androidx.compose.material3.OutlinedButton(
+                    onClick = { haptics.tick(); confirmUndo = current },
+                    modifier = Modifier.weight(1f).height(72.dp),
+                    shape = RoundedCornerShape(20.dp),
+                ) { Text("↩ Undo", color = HQ.Gold, fontWeight = FontWeight.Bold) }
+                GlowButton("Next step ›", HQ.sweep(color), haptics, Modifier.weight(1.6f), height = 72.dp) { nextUndone(current) }
+            }
+            st == io.github.dathaze20.familyhq.data.CompletionStatus.APPROVED ->
+                GlowButton("Next step ›", HQ.sweep(color), haptics, height = 72.dp) { nextUndone(current) }
             current.needsPhoto -> GlowButton("📸 Take a photo to finish", HQ.sweep(color), haptics, height = 72.dp) {
                 shootingId = current.id
                 try {
@@ -560,12 +584,36 @@ private fun StepByStep(
 }
 
 @Composable
-private fun TaskCard(task: Task, color: Color, number: Int, total: Int, speaker: Speaker, haptics: Haptics, emojiSp: Float) {
+private fun TaskCard(
+    task: Task,
+    color: Color,
+    number: Int,
+    total: Int,
+    speaker: Speaker,
+    haptics: Haptics,
+    emojiSp: Float,
+    status: io.github.dathaze20.familyhq.data.CompletionStatus? = null,
+) {
+    val isDone = status != null
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(HQ.Surface).padding(horizontal = 20.dp, vertical = 16.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(32.dp))
+            .background(if (isDone) HQ.Green.copy(alpha = 0.12f) else HQ.Surface)
+            .border(if (isDone) 2.dp else 1.dp, if (isDone) HQ.Green else color.copy(alpha = 0.35f), RoundedCornerShape(32.dp))
+            .padding(horizontal = 20.dp, vertical = 16.dp),
     ) {
-        Text("STEP $number OF $total", style = MaterialTheme.typography.labelSmall, color = color)
+        if (isDone) {
+            // Finished steps say so loud and clear, and whether Mom or Dad has OK'd it yet.
+            FitText(
+                if (status == io.github.dathaze20.familyhq.data.CompletionStatus.APPROVED) "✅ DONE · APPROVED" else "✅ DONE · WAITING FOR OK ⏳",
+                MaterialTheme.typography.labelLarge,
+                color = HQ.Green,
+            )
+        } else {
+            Text("STEP $number OF $total", style = MaterialTheme.typography.labelSmall, color = color)
+        }
         Spacer(Modifier.height(12.dp))
         // A parent's photo of "done right" beats any emoji: the kid sees exactly what to aim for.
         val example = remember(task.example) { task.example?.let { ProofCamera.decode(it) } }
