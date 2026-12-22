@@ -313,26 +313,35 @@ class FamilyRepository(private val db: FirebaseFirestore) {
         val seeded = (fam.get("seeded") as? List<*>)?.filterIsInstance<String>()?.toSet() ?: emptySet()
         val missing = SEEDABLE.filter { it !in seeded }
         if (missing.isEmpty()) return
-        val tasks = family(fid).collection("tasks").get().await().documents
-        val have = tasks.mapNotNull { it.getString("routine") }.toSet()
-        var order = (tasks.maxOfOrNull { it.getLong("order") ?: 0L } ?: 0L).toInt() + 1
-        val batch = db.batch()
-        for (r in missing) {
-            if (r == KITCHEN) {
-                if (family(fid).collection("kitchen").limit(1).get().await().isEmpty) {
-                    Kitchen.starters.forEach { (emoji, name, place) ->
-                        batch.set(
-                            family(fid).collection("kitchen").document(),
-                            mapOf("name" to name, "emoji" to emoji, "place" to place, "stock" to Stock.FULL.name),
-                        )
-                    }
+        // Routines first, kitchen on its own: if the kitchen rules aren't published yet, the
+        // routines still go in.
+        val routines = missing.filter { it != KITCHEN }
+        if (routines.isNotEmpty()) {
+            val tasks = family(fid).collection("tasks").get().await().documents
+            val have = tasks.mapNotNull { it.getString("routine") }.toSet()
+            var order = (tasks.maxOfOrNull { it.getLong("order") ?: 0L } ?: 0L).toInt() + 1
+            val batch = db.batch()
+            for (r in routines) {
+                if (r !in have) {
+                    DefaultRoutine.forRoutine(r).forEach { seed -> batch.set(family(fid).collection("tasks").document(), seedMap(seed, r, order++)) }
                 }
-            } else if (r !in have) {
-                DefaultRoutine.forRoutine(r).forEach { seed -> batch.set(family(fid).collection("tasks").document(), seedMap(seed, r, order++)) }
             }
+            batch.update(family(fid), "seeded", FieldValue.arrayUnion(*routines.toTypedArray()))
+            batch.commit().await()
         }
-        batch.update(family(fid), "seeded", FieldValue.arrayUnion(*missing.toTypedArray()))
-        batch.commit().await()
+        if (KITCHEN in missing) {
+            val batch = db.batch()
+            if (family(fid).collection("kitchen").limit(1).get().await().isEmpty) {
+                Kitchen.starters.forEach { (emoji, name, place) ->
+                    batch.set(
+                        family(fid).collection("kitchen").document(),
+                        mapOf("name" to name, "emoji" to emoji, "place" to place, "stock" to Stock.FULL.name),
+                    )
+                }
+            }
+            batch.update(family(fid), "seeded", FieldValue.arrayUnion(KITCHEN))
+            batch.commit().await()
+        }
     }
 
     // ---------- weather place ----------

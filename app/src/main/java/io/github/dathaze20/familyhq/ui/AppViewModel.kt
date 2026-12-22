@@ -2,6 +2,7 @@ package io.github.dathaze20.familyhq.ui
 
 import android.app.Activity
 import android.app.Application
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseAuth
@@ -126,7 +127,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Once per launch: fill in starter content that older families are missing.
         viewModelScope.launch {
             familyId.collect { fid ->
-                if (!fid.isNullOrEmpty()) runCatching { repo?.ensureStarters(fid) }
+                if (!fid.isNullOrEmpty()) {
+                    runCatching { repo?.ensureStarters(fid) }
+                        .onFailure { Log.w("FamilyHQ", "starter fill-in failed", it) }
+                }
             }
         }
         viewModelScope.launch {
