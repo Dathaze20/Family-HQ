@@ -182,6 +182,18 @@ data class Stroke(
     /** x0, y0, x1, y1, ... each 0..1 of the board, so every screen size draws the same picture. */
     val points: List<Float>,
     val at: Long,
+    /** Who drew it (profile id), so Undo only takes back your own lines. */
+    val by: String = "",
+)
+
+/** A finished drawing saved to the family gallery. The full picture is loaded only when opened. */
+data class Drawing(
+    val id: String,
+    /** Small JPEG for the gallery grid, base64. */
+    val thumb: String,
+    val byName: String,
+    val byColor: Int,
+    val at: Long,
 )
 
 /** Something real a kid saves up for: the park, a favorite meal, a store trip. */

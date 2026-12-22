@@ -59,6 +59,7 @@ fun AppRoot(vm: AppViewModel) {
     val kitchen by vm.kitchen.collectAsState()
     val grocery by vm.grocery.collectAsState()
     val strokes by vm.strokes.collectAsState()
+    val drawings by vm.drawings.collectAsState()
 
     CompositionLocalProvider(LocalCelebrate provides party, LocalVoice provides voice) {
     Box(
@@ -116,7 +117,15 @@ fun AppRoot(vm: AppViewModel) {
                 is Screen.Calendar -> CalendarScreen(vm, events, today, s.back, s.parent, haptics)
                 is Screen.Weather -> WeatherScreen(vm, weather, family, s.back, haptics, speaker)
                 is Screen.Kitchen -> KitchenScreen(vm, kitchen, grocery, s.back, s.parent, haptics)
-                is Screen.Draw -> DrawScreen(vm, strokes, s.back, s.parent, haptics)
+                is Screen.Draw -> {
+                    // Whoever opened the board is the artist: the kid or parent whose screen it came from.
+                    val artistId = when (val b = s.back) {
+                        is Screen.KidHome -> b.kidId
+                        is Screen.Parent -> b.memberId
+                        else -> null
+                    }
+                    DrawScreen(vm, strokes, drawings, members.firstOrNull { it.id == artistId }, s.back, s.parent, haptics)
+                }
             }
         }
 

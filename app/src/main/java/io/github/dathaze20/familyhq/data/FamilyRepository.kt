@@ -130,6 +130,18 @@ class FamilyRepository(
                 width = (d.getDouble("width") ?: 8.0).toFloat(),
                 points = (d.get("points") as? List<*>)?.mapNotNull { (it as? Number)?.toFloat() } ?: emptyList(),
                 at = d.getLong("at") ?: 0L,
+                by = d.getString("by") ?: "",
+            )
+        }
+
+    fun drawings(fid: String): Flow<List<Drawing>> =
+        queryFlow(family(fid).collection("drawings").orderBy("at", Query.Direction.DESCENDING).limit(60)) { d ->
+            Drawing(
+                id = d.id,
+                thumb = d.getString("thumb") ?: "",
+                byName = d.getString("byName") ?: "",
+                byColor = (d.getLong("byColor") ?: 0L).toInt(),
+                at = d.getLong("at") ?: 0L,
             )
         }
 
@@ -493,10 +505,36 @@ class FamilyRepository(
 
     // ---------- drawing board ----------
 
-    suspend fun addStroke(fid: String, colorIndex: Int, width: Float, points: List<Float>) {
+    suspend fun addStroke(fid: String, colorIndex: Int, width: Float, points: List<Float>, by: String) {
         family(fid).collection("strokes").document().set(
-            mapOf("color" to colorIndex, "width" to width, "points" to points, "at" to System.currentTimeMillis()),
+            mapOf("color" to colorIndex, "width" to width, "points" to points, "at" to System.currentTimeMillis(), "by" to by),
         ).await()
+    }
+
+    suspend fun deleteStroke(fid: String, id: String) {
+        family(fid).collection("strokes").document(id).delete().await()
+    }
+
+    /** Saves the board to the gallery: a small picture for the grid, the full one kept apart. */
+    suspend fun saveDrawing(fid: String, thumb: String, full: String, byName: String, byColor: Int) {
+        val id = family(fid).collection("drawings").document().id
+        val batch = db.batch()
+        batch.set(family(fid).collection("drawingImages").document(id), mapOf("image" to full))
+        batch.set(
+            family(fid).collection("drawings").document(id),
+            mapOf("thumb" to thumb, "byName" to byName, "byColor" to byColor, "at" to System.currentTimeMillis()),
+        )
+        batch.commit().await()
+    }
+
+    suspend fun drawingImage(fid: String, id: String): String? =
+        family(fid).collection("drawingImages").document(id).get().await().getString("image")
+
+    suspend fun deleteDrawing(fid: String, id: String) {
+        val batch = db.batch()
+        batch.delete(family(fid).collection("drawings").document(id))
+        batch.delete(family(fid).collection("drawingImages").document(id))
+        batch.commit().await()
     }
 
     suspend fun clearBoard(fid: String) {

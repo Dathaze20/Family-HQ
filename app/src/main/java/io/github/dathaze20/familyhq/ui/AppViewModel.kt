@@ -145,6 +145,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val kitchen: StateFlow<List<KitchenItem>> = perFamily(emptyList()) { r, f -> r.kitchen(f) }
     val grocery: StateFlow<List<GroceryItem>> = perFamily(emptyList()) { r, f -> r.grocery(f) }
     val strokes: StateFlow<List<Stroke>> = perFamily(emptyList()) { r, f -> r.strokes(f) }
+    val drawings: StateFlow<List<io.github.dathaze20.familyhq.data.Drawing>> = perFamily(emptyList()) { r, f -> r.drawings(f) }
 
     /** False on weekends, closing holidays and any "Day off" on the calendar, like winter break. */
     val schoolDay: StateFlow<Boolean> = combine(_today, events) { d, e ->
@@ -372,8 +373,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- drawing board ----------
 
-    fun addStroke(colorIndex: Int, width: Float, points: List<Float>) = familyWork { r, f ->
-        r.addStroke(f, colorIndex, width, points)
+    fun addStroke(colorIndex: Int, width: Float, points: List<Float>, by: String) = familyWork { r, f ->
+        r.addStroke(f, colorIndex, width, points, by)
+    }
+
+    fun deleteStroke(id: String) = familyWork { r, f -> r.deleteStroke(f, id) }
+
+    fun saveDrawing(thumb: String, full: String, byName: String, byColor: Int, onSaved: () -> Unit) = familyWork { r, f ->
+        r.saveDrawing(f, thumb, full, byName, byColor)
+        onSaved()
+    }
+
+    fun deleteDrawing(id: String) = familyWork { r, f -> r.deleteDrawing(f, id) }
+
+    suspend fun drawingImage(id: String): String? {
+        val r = repo ?: return null
+        val f = familyId.value?.takeIf { it.isNotEmpty() } ?: return null
+        return runCatching { r.drawingImage(f, id) }.getOrNull()
     }
 
     fun clearBoard() = familyWork { r, f -> r.clearBoard(f) }
