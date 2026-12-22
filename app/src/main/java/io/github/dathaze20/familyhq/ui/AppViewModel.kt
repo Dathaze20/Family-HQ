@@ -379,6 +379,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteStroke(id: String) = familyWork { r, f -> r.deleteStroke(f, id) }
 
+    fun eraseStrokes(ids: Collection<String>) = familyWork { r, f -> r.deleteStrokes(f, ids) }
+
+    fun restoreStrokes(strokes: List<Stroke>) = familyWork { r, f -> r.restoreStrokes(f, strokes) }
+
     fun saveDrawing(thumb: String, full: String, byName: String, byColor: Int, onSaved: () -> Unit) = familyWork { r, f ->
         r.saveDrawing(f, thumb, full, byName, byColor)
         onSaved()

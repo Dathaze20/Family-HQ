@@ -191,3 +191,22 @@ class WeatherFeelTest {
         assertTrue(w(46.0, 32.0).outfit.any { it.second == "Gloves" })
     }
 }
+
+class EraserTest {
+    private fun s(id: String, vararg p: Float) = Stroke(id, 1, 0.01f, p.toList(), 0)
+
+    @Test fun touchedLinesGoUntouchedStay() {
+        val across = s("across", 0.1f, 0.5f, 0.9f, 0.5f)
+        val far = s("far", 0.1f, 0.1f, 0.2f, 0.1f)
+        val hit = Eraser.hits(listOf(across, far), listOf(0.5f, 0.51f), 0.02f)
+        assertEquals(setOf("across"), hit)
+    }
+
+    @Test fun aDotCounts() {
+        assertEquals(setOf("dot"), Eraser.hits(listOf(s("dot", 0.3f, 0.3f)), listOf(0.305f, 0.3f), 0.01f))
+    }
+
+    @Test fun nothingWhenFarAway() {
+        assertTrue(Eraser.hits(listOf(s("a", 0.1f, 0.1f, 0.2f, 0.2f)), listOf(0.9f, 0.9f), 0.02f).isEmpty())
+    }
+}

@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
@@ -116,8 +117,14 @@ fun DrawScreen(
     var saved by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     val live = remember { mutableStateListOf<Offset>() }
-    val color = if (erasing) BoardColor else Inks[ink]
-    val penWidth = if (erasing) width * 2.2f else width
+    // The eraser removes whole lines it touches, so nothing is left behind. While the finger is
+    // down, touched lines vanish right away; on lift they're deleted for everyone.
+    val erasedNow = remember { androidx.compose.runtime.mutableStateListOf<String>() }
+    var lastErased by remember { mutableStateOf<List<BoardStroke>>(emptyList()) }
+    var eraserAt by remember { mutableStateOf<Offset?>(null) }
+    val penWidth = width
+    val eraserRadius = width * 1.6f + 10f
+    val shown = if (erasedNow.isEmpty()) strokes else strokes.filter { it.id !in erasedNow }
     val myLast = strokes.lastOrNull { it.by == me }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 12.dp)) {
@@ -142,35 +149,63 @@ fun DrawScreen(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(24.dp))
                 .background(BoardColor)
-                .border(2.dp, if (erasing) HQ.TextSecondary else Inks[ink].copy(alpha = 0.6f), RoundedCornerShape(24.dp)),
+                .border(2.dp, if (erasing) HQ.Pink else Inks[ink].copy(alpha = 0.6f), RoundedCornerShape(24.dp)),
         ) {
             Canvas(
                 Modifier
                     .fillMaxSize()
-                    .pointerInput(ink, width, erasing) {
+                    .pointerInput(ink, width, erasing, strokes) {
+                        val w = size.width.toFloat().coerceAtLeast(1f)
+                        val h = size.height.toFloat().coerceAtLeast(1f)
+                        fun eraseAt(p: Offset) {
+                            eraserAt = p
+                            val left = strokes.filter { it.id !in erasedNow }
+                            val hit = io.github.dathaze20.familyhq.data.Eraser.hits(left, listOf(p.x / w, p.y / h), eraserRadius / w, h / w)
+                            if (hit.isNotEmpty()) {
+                                erasedNow.addAll(hit)
+                                haptics.tick()
+                            }
+                        }
                         detectDragGestures(
-                            onDragStart = { live.clear(); live.add(it) },
-                            onDrag = { change, _ -> live.add(change.position) },
-                            onDragEnd = {
-                                val w = size.width.toFloat().coerceAtLeast(1f)
-                                val h = size.height.toFloat().coerceAtLeast(1f)
-                                val pts = simplify(live.toList()).flatMap { listOf(it.x / w, it.y / h) }
-                                if (pts.size >= 2) {
-                                    vm.addStroke(if (erasing) ERASER else ink, penWidth / w, pts.map { (it * 10000).toInt() / 10000f }, me)
-                                    haptics.tick()
-                                    saved = false
-                                }
-                                live.clear()
+                            onDragStart = {
+                                if (erasing) eraseAt(it) else { live.clear(); live.add(it) }
                             },
-                            onDragCancel = { live.clear() },
+                            onDrag = { change, _ ->
+                                if (erasing) eraseAt(change.position) else live.add(change.position)
+                            },
+                            onDragEnd = {
+                                if (erasing) {
+                                    if (erasedNow.isNotEmpty()) {
+                                        lastErased = strokes.filter { it.id in erasedNow }
+                                        vm.eraseStrokes(erasedNow.toList())
+                                        saved = false
+                                    }
+                                    erasedNow.clear()
+                                    eraserAt = null
+                                } else {
+                                    val pts = simplify(live.toList()).flatMap { listOf(it.x / w, it.y / h) }
+                                    if (pts.size >= 2) {
+                                        vm.addStroke(ink, penWidth / w, pts.map { (it * 10000).toInt() / 10000f }, me)
+                                        haptics.tick()
+                                        saved = false
+                                        lastErased = emptyList()
+                                    }
+                                    live.clear()
+                                }
+                            },
+                            onDragCancel = { live.clear(); erasedNow.clear(); eraserAt = null },
                         )
                     },
             ) {
-                strokes.forEach { s ->
+                shown.forEach { s ->
                     val pts = s.points.chunked(2).filter { it.size == 2 }.map { Offset(it[0] * size.width, it[1] * size.height) }
                     drawLine(pts, Inks[s.colorIndex.mod(Inks.size)], s.width * size.width)
                 }
-                drawLine(live.toList(), color, penWidth)
+                drawLine(live.toList(), Inks[ink], penWidth)
+                eraserAt?.let { p ->
+                    drawCircle(Color.White.copy(alpha = 0.18f), eraserRadius, p)
+                    drawCircle(Color.White.copy(alpha = 0.8f), eraserRadius, p, style = Stroke(width = 3f))
+                }
             }
             if (strokes.isEmpty() && live.isEmpty()) {
                 Text(
@@ -186,9 +221,15 @@ fun DrawScreen(
         // Tools: pen, eraser, undo, save, new.
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().height(58.dp)) {
             ToolButton("✏️", "Pen", !erasing, Inks[ink], haptics, Modifier.weight(1f)) { erasing = false }
-            ToolButton("🧽", "Eraser", erasing, HQ.TextSecondary, haptics, Modifier.weight(1f)) { erasing = true }
-            ToolButton("↩️", "Undo", false, HQ.Gold, haptics, Modifier.weight(1f), enabled = myLast != null) {
-                myLast?.let { vm.deleteStroke(it.id) }
+            ToolButton("", "Eraser", erasing, HQ.Pink, haptics, Modifier.weight(1f), icon = { EraserIcon() }) { erasing = true }
+            ToolButton("↩️", "Undo", false, HQ.Gold, haptics, Modifier.weight(1f), enabled = lastErased.isNotEmpty() || myLast != null) {
+                // Undo brings back what the eraser just took, or else takes back your last line.
+                if (lastErased.isNotEmpty()) {
+                    vm.restoreStrokes(lastErased)
+                    lastErased = emptyList()
+                } else {
+                    myLast?.let { vm.deleteStroke(it.id) }
+                }
             }
             ToolButton(if (saving) "⏳" else "💾", if (saved) "Saved" else "Save", saved, HQ.Green, haptics, Modifier.weight(1f), enabled = strokes.isNotEmpty() && !saving && !saved) {
                 saving = true
@@ -202,7 +243,9 @@ fun DrawScreen(
                 }
                 saveToPhone(context, full)
             }
-            ToolButton("🆕", "New", false, HQ.Violet, haptics, Modifier.weight(1f), enabled = strokes.isNotEmpty()) { askClear = true }
+            ToolButton("📄", "Fresh page", false, HQ.Violet, haptics, Modifier.weight(1f), enabled = strokes.isNotEmpty()) {
+                if (saved) { vm.clearBoard(); haptics.success(); saved = false; lastErased = emptyList() } else askClear = true
+            }
         }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -249,7 +292,7 @@ fun DrawScreen(
                 )
             },
             confirmButton = {
-                TextButton(onClick = { vm.clearBoard(); haptics.success(); askClear = false; saved = false }) {
+                TextButton(onClick = { vm.clearBoard(); haptics.success(); askClear = false; saved = false; lastErased = emptyList() }) {
                     Text(if (saved) "New drawing" else "Clear anyway", color = if (saved) HQ.Green else HQ.Red)
                 }
             },
@@ -267,6 +310,7 @@ private fun ToolButton(
     haptics: Haptics,
     modifier: Modifier,
     enabled: Boolean = true,
+    icon: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     Column(
@@ -280,7 +324,7 @@ private fun ToolButton(
             .clickable(enabled = enabled) { haptics.tap(); onClick() }
             .padding(2.dp),
     ) {
-        Text(emoji, fontSize = 18.sp, color = if (enabled) Color.Unspecified else HQ.Outline)
+        if (icon != null) icon() else Text(emoji, fontSize = 18.sp, color = if (enabled) Color.Unspecified else HQ.Outline)
         FitText(label, MaterialTheme.typography.labelSmall, color = if (enabled) HQ.TextPrimary else HQ.Outline)
     }
 }
@@ -452,4 +496,23 @@ private fun simplify(pts: List<Offset>): List<Offset> {
     for (p in pts.drop(1)) if ((p - out.last()).getDistance() > 4f) out += p
     if (out.last() != pts.last()) out += pts.last()
     return out.take(400)
+}
+
+
+/** A real eraser: pink rubber on one end, blue on the other, tilted like it's mid-rub. */
+@Composable
+private fun EraserIcon() {
+    Canvas(Modifier.size(width = 30.dp, height = 22.dp)) {
+        rotate(-30f) {
+            val w = size.width * 0.9f
+            val h = size.height * 0.62f
+            val left = (size.width - w) / 2
+            val top = (size.height - h) / 2
+            val r = androidx.compose.ui.geometry.CornerRadius(h * 0.25f)
+            drawRoundRect(Color(0xFF60A5FA), Offset(left, top), androidx.compose.ui.geometry.Size(w, h), r)
+            drawRoundRect(Color(0xFFF9A8D4), Offset(left, top), androidx.compose.ui.geometry.Size(w * 0.58f, h), r)
+            drawRect(Color.White.copy(alpha = 0.85f), Offset(left + w * 0.52f, top), androidx.compose.ui.geometry.Size(w * 0.1f, h))
+            drawRoundRect(Color.White, Offset(left, top), androidx.compose.ui.geometry.Size(w, h), r, style = Stroke(width = 2.5f))
+        }
+    }
 }

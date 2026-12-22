@@ -515,6 +515,29 @@ class FamilyRepository(
         family(fid).collection("strokes").document(id).delete().await()
     }
 
+    /** The eraser removes whole lines it touches: clean, nothing left behind. */
+    suspend fun deleteStrokes(fid: String, ids: Collection<String>) {
+        ids.chunked(400).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { batch.delete(family(fid).collection("strokes").document(it)) }
+            batch.commit().await()
+        }
+    }
+
+    /** Undo after erasing: puts the erased lines back exactly as they were. */
+    suspend fun restoreStrokes(fid: String, strokes: List<Stroke>) {
+        strokes.chunked(400).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { s ->
+                batch.set(
+                    family(fid).collection("strokes").document(s.id),
+                    mapOf("color" to s.colorIndex, "width" to s.width, "points" to s.points, "at" to s.at, "by" to s.by),
+                )
+            }
+            batch.commit().await()
+        }
+    }
+
     /** Saves the board to the gallery: a small picture for the grid, the full one kept apart. */
     suspend fun saveDrawing(fid: String, thumb: String, full: String, byName: String, byColor: Int) {
         val id = family(fid).collection("drawings").document().id

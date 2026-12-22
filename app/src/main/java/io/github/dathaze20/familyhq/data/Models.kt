@@ -209,3 +209,46 @@ data class Reward(
 
 /** A proof photo taken in the app, plus what the app and the camera each say about when. */
 data class PhotoProof(val jpegBase64: String, val takenAt: Long, val exifTime: String?)
+
+/** Which lines an eraser path touches. Pure, so it's unit tested. All values are 0..1 of the board. */
+object Eraser {
+    /** [eraser] is x0,y0,x1,y1,...; [radius] is how far from the eraser's center still counts. */
+    fun hits(strokes: List<Stroke>, eraser: List<Float>, radius: Float, aspect: Float = 1f): Set<String> {
+        val ex = eraser.chunked(2).filter { it.size == 2 }
+        if (ex.isEmpty()) return emptySet()
+        val out = mutableSetOf<String>()
+        for (s in strokes) {
+            val pts = s.points.chunked(2).filter { it.size == 2 }
+            if (pts.isEmpty()) continue
+            val reach = radius + s.width / 2
+            val hit = ex.any { (x, y) ->
+                if (pts.size == 1) dist(x, y, pts[0][0], pts[0][1], aspect) <= reach
+                else (1 until pts.size).any { i -> segDist(x, y, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], aspect) <= reach }
+            }
+            if (hit) out += s.id
+        }
+        return out
+    }
+
+    // aspect = height/width, so distances are measured in true screen proportions.
+    private fun dist(ax: Float, ay: Float, bx: Float, by: Float, aspect: Float): Float {
+        val dx = ax - bx
+        val dy = (ay - by) * aspect
+        return kotlin.math.sqrt(dx * dx + dy * dy)
+    }
+
+    private fun segDist(px: Float, py: Float, ax: Float, ay: Float, bx: Float, by: Float, aspect: Float): Float {
+        val ay2 = ay * aspect
+        val by2 = by * aspect
+        val py2 = py * aspect
+        val dx = bx - ax
+        val dy = by2 - ay2
+        val len = dx * dx + dy * dy
+        val t = if (len == 0f) 0f else (((px - ax) * dx + (py2 - ay2) * dy) / len).coerceIn(0f, 1f)
+        val cx = ax + t * dx
+        val cy = ay2 + t * dy
+        val ex = px - cx
+        val ey = py2 - cy
+        return kotlin.math.sqrt(ex * ex + ey * ey)
+    }
+}
