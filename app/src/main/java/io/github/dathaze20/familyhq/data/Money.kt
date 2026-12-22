@@ -30,6 +30,20 @@ object Money {
         return dollars * 100 + cents
     }
 
+    /** Words for read-aloud: 275 -> "2 dollars and 75 cents", 50 -> "50 cents". */
+    fun spoken(cents: Long): String {
+        val a = abs(cents)
+        val d = a / 100
+        val c = a % 100
+        val dollars = if (d == 1L) "1 dollar" else "$d dollars"
+        val cs = if (c == 1L) "1 cent" else "$c cents"
+        return when {
+            d == 0L -> cs
+            c == 0L -> dollars
+            else -> "$dollars and $cs"
+        }
+    }
+
     fun balance(entries: List<LedgerEntry>, kidId: String): Long =
         entries.filter { it.kidId == kidId }.sumOf { it.cents }
 }

@@ -20,6 +20,23 @@ object Routine {
 
     fun nextTask(kidTasks: List<Task>, done: Set<String>): Task? = kidTasks.firstOrNull { it.id !in done }
 
+    /** Coat, hat, gloves and scarf only show on Ready to Go when it is actually cold out. */
+    fun readyFor(tasks: List<Task>, lowF: Double?): List<Task> =
+        if (WeatherRules.needsColdGear(lowF)) tasks
+        else tasks.filterNot { t -> COLD_GEAR.any { t.title.contains(it, ignoreCase = true) } }
+
+    private val COLD_GEAR = listOf("coat", "hat", "glove", "scarf", "boots")
+
+    /** Steps still to do today across every paid routine, morning first. */
+    fun paidRemaining(kidId: String, tasks: List<Task>, done: Set<String>): List<Task> =
+        listOf(Routines.MORNING, Routines.AFTERNOON, Routines.JOBS)
+            .flatMap { tasksFor(kidId, tasks, it) }
+            .filter { it.id !in done && it.cents > 0 }
+
+    /** Which routine the kid home puts first: morning until noon, then afternoon. */
+    fun nowRoutine(hour: Int, morningLeft: Int): String =
+        if (hour < 12 && morningLeft > 0) Routines.MORNING else if (hour < 12) Routines.READY else Routines.AFTERNOON
+
     fun pendingCents(kidId: String, completions: List<Completion>): Long =
         completions.filter { it.kidId == kidId && it.status == CompletionStatus.PENDING }.sumOf { it.cents }
 }

@@ -43,6 +43,18 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.SwitchAccount
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.Kitchen
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material3.Switch
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import io.github.dathaze20.familyhq.data.Proofs
+import io.github.dathaze20.familyhq.update.UpdateState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -109,6 +121,7 @@ fun ParentScreen(
     pending: List<Completion>,
     ledger: List<LedgerEntry>,
     rewards: List<Reward>,
+    update: UpdateState,
     haptics: Haptics,
 ) {
     var section by rememberSaveable { mutableIntStateOf(0) }
@@ -150,6 +163,40 @@ fun ParentScreen(
                     )
                 }
                 Spacer(Modifier.height(8.dp))
+                Text("FAMILY ROOMS", style = MaterialTheme.typography.labelSmall, color = HQ.TextSecondary, modifier = Modifier.padding(horizontal = 28.dp, vertical = 6.dp))
+                val here = Screen.Parent(me.id)
+                listOf(
+                    Triple("Calendar", Icons.Filled.CalendarMonth, Screen.Calendar(here, parent = true)),
+                    Triple("Kitchen & groceries", Icons.Filled.Kitchen, Screen.Kitchen(here, parent = true)),
+                    Triple("Drawing board", Icons.Filled.Brush, Screen.Draw(here, parent = true)),
+                    Triple("Weather", Icons.Filled.Cloud, Screen.Weather(here)),
+                ).forEach { (label, icon, target) ->
+                    NavigationDrawerItem(
+                        label = { Text(label) },
+                        icon = { Icon(icon, contentDescription = null) },
+                        selected = false,
+                        onClick = { haptics.tick(); vm.go(target) },
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                NavigationDrawerItem(
+                    label = {
+                        Column {
+                            Text(if (update is UpdateState.Available) "Install update" else "Check for updates")
+                            Text("Version ${vm.versionName}", style = MaterialTheme.typography.bodySmall, color = HQ.TextSecondary)
+                        }
+                    },
+                    icon = { Icon(Icons.Filled.SystemUpdate, contentDescription = null, tint = if (update is UpdateState.Available) HQ.Cyan else HQ.TextSecondary) },
+                    badge = { if (update is UpdateState.Available) Text("NEW", color = HQ.Cyan, fontWeight = FontWeight.Bold) },
+                    selected = false,
+                    onClick = {
+                        haptics.tap()
+                        if (update is UpdateState.Available) vm.installUpdate() else vm.checkForUpdate(force = true)
+                        scope.launch { drawer.close() }
+                    },
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
                 NavigationDrawerItem(
                     label = { Text("Switch profile") },
                     icon = { Icon(Icons.Filled.SwitchAccount, contentDescription = null) },
@@ -203,6 +250,14 @@ fun ParentScreen(
 
 @Composable
 private fun ApproveTab(vm: AppViewModel, kids: List<Member>, pending: List<Completion>, haptics: Haptics) {
+    var bigPhoto by remember { mutableStateOf<ImageBitmap?>(null) }
+    bigPhoto?.let { img ->
+        AlertDialog(
+            onDismissRequest = { bigPhoto = null },
+            text = { Image(bitmap = img, contentDescription = "Proof photo", modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))) },
+            confirmButton = { TextButton(onClick = { bigPhoto = null }) { Text("Close") } },
+        )
+    }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (pending.isEmpty()) {
             item { EmptyNote("Nothing waiting. When the kids check off a step, it shows up here for you to approve.") }
@@ -215,14 +270,14 @@ private fun ApproveTab(vm: AppViewModel, kids: List<Member>, pending: List<Compl
             }
             items(pending.sortedWith(compareBy({ it.date }, { it.kidId })), key = { it.id }) { c ->
                 val kid = kids.firstOrNull { it.id == c.kidId }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
+                Column(
+                    Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(18.dp))
                         .background(HQ.Surface)
                         .padding(12.dp),
                 ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(c.emoji, fontSize = 30.sp)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
@@ -239,6 +294,30 @@ private fun ApproveTab(vm: AppViewModel, kids: List<Member>, pending: List<Compl
                     IconButton(onClick = { haptics.success(); vm.approve(listOf(c)) }) {
                         Icon(Icons.Filled.Check, contentDescription = "Approve", tint = HQ.Green)
                     }
+                }
+                c.photo?.let { photo ->
+                    val img = remember(c.id) { ProofCamera.decode(photo) }
+                    if (img != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Image(
+                            bitmap = img,
+                            contentDescription = "Proof photo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(180.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { haptics.tick(); bigPhoto = img },
+                        )
+                    }
+                    val verdict = Proofs.check(c.photoTakenAt ?: 0L, c.photoExifTime)
+                    Text(
+                        Proofs.label(verdict),
+                        color = if (verdict == Proofs.Verdict.TIME_MISMATCH) HQ.Gold else HQ.Green,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
                 }
             }
         }
@@ -359,40 +438,79 @@ private fun LedgerDialog(
 
 @Composable
 private fun RoutineTab(vm: AppViewModel, tasks: List<Task>, haptics: Haptics) {
+    var routine by rememberSaveable { mutableStateOf(Routines.MORNING) }
     var adding by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Task?>(null) }
-    val morning = tasks.filter { it.routine == Routines.MORNING }.sortedBy { it.order }
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item {
-            Text("Morning Mission", style = MaterialTheme.typography.titleLarge)
-            Text("Total a day: ${Money.format(morning.sumOf { it.cents })} per kid", color = HQ.TextSecondary)
-        }
-        items(morning, key = { it.id }) { t ->
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(HQ.Surface).padding(horizontal = 12.dp, vertical = 10.dp),
-            ) {
-                Text(t.emoji, fontSize = 24.sp)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(t.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(Money.format(t.cents), color = HQ.Green, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
-                }
-                IconButton(onClick = { haptics.tick(); deleting = t }) { Icon(Icons.Filled.Delete, contentDescription = "Remove", tint = HQ.TextSecondary) }
+    val list = tasks.filter { it.routine == routine }.sortedBy { it.order }
+    Column(Modifier.fillMaxSize()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            Routines.all.forEach { r ->
+                Text(
+                    Routines.emoji(r) + " " + Routines.shortLabel(r),
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    color = if (r == routine) HQ.Ground else HQ.TextPrimary,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(50))
+                        .background(if (r == routine) HQ.Violet else HQ.Surface)
+                        .clickable { haptics.tick(); routine = r }
+                        .padding(vertical = 10.dp),
+                )
             }
         }
-        item {
-            OutlinedButton(onClick = { haptics.tap(); adding = true }, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Filled.Add, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Add a step")
+        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item {
+                Text(
+                    when (routine) {
+                        Routines.READY -> "A free checklist before leaving. Coat and hat hide by themselves on warm days."
+                        Routines.JOBS -> "Extra paid jobs, any order. Jobs pay up to ${Money.format(list.sumOf { it.cents })} a day."
+                        else -> "Pays up to ${Money.format(list.sumOf { it.cents })} a day per kid. Tap 📷 to need a photo."
+                    },
+                    color = HQ.TextSecondary,
+                )
+            }
+            items(list, key = { it.id }) { t ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(HQ.Surface).padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Text(t.emoji, fontSize = 24.sp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(t.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (t.cents > 0) Text(Money.format(t.cents), color = HQ.Green, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    if (routine != Routines.READY) {
+                        IconButton(onClick = { haptics.tick(); vm.setTaskPhoto(t.id, !t.needsPhoto) }) {
+                            Icon(Icons.Filled.PhotoCamera, contentDescription = if (t.needsPhoto) "Photo required" else "No photo", tint = if (t.needsPhoto) HQ.Gold else HQ.Outline)
+                        }
+                    }
+                    IconButton(onClick = { haptics.tick(); deleting = t }) { Icon(Icons.Filled.Delete, contentDescription = "Remove", tint = HQ.TextSecondary) }
+                }
+            }
+            item {
+                OutlinedButton(onClick = { haptics.tap(); adding = true }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Filled.Add, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (routine == Routines.JOBS) "Add a job" else "Add a step")
+                }
+            }
+            if (list.isEmpty()) {
+                item {
+                    TextButton(onClick = { haptics.tap(); vm.addRoutineStarters(routine) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Add starter steps for ${Routines.shortLabel(routine)}")
+                    }
+                }
             }
         }
     }
 
     if (adding) {
-        TaskDialog(onDismiss = { adding = false }) { emoji, title, detail, cents ->
-            vm.addTask(emoji, title, detail, cents)
+        TaskDialog(free = routine == Routines.READY, onDismiss = { adding = false }) { emoji, title, detail, cents, photo ->
+            vm.addTask(routine, emoji, title, detail, cents, photo)
             haptics.success()
             adding = false
         }
@@ -401,7 +519,7 @@ private fun RoutineTab(vm: AppViewModel, tasks: List<Task>, haptics: Haptics) {
         AlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text("Remove \"${t.title}\"?") },
-            text = { Text("It disappears from every kid's morning. Money already earned stays.") },
+            text = { Text("It disappears for every kid. Money already earned stays.") },
             confirmButton = { TextButton(onClick = { vm.deleteTask(t.id); deleting = null }) { Text("Remove", color = HQ.Red) } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Keep") } },
         )
@@ -409,31 +527,39 @@ private fun RoutineTab(vm: AppViewModel, tasks: List<Task>, haptics: Haptics) {
 }
 
 @Composable
-private fun TaskDialog(onDismiss: () -> Unit, onSave: (String, String, String, Long) -> Unit) {
+private fun TaskDialog(free: Boolean, onDismiss: () -> Unit, onSave: (String, String, String, Long, Boolean) -> Unit) {
     var emoji by remember { mutableStateOf("⭐") }
     var title by remember { mutableStateOf("") }
     var detail by remember { mutableStateOf("") }
-    var amount by remember { mutableStateOf("0.25") }
+    var amount by remember { mutableStateOf(if (free) "0" else "0.25") }
+    var photo by remember { mutableStateOf(false) }
     val cents = Money.parse(amount)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("New step") },
+        title = { Text(if (free) "New checklist item" else "New step") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(value = emoji, onValueChange = { emoji = it.take(4) }, label = { Text("Emoji") }, singleLine = true)
                 OutlinedTextField(
-                    value = title, onValueChange = { title = it.take(40) }, label = { Text("Step, like Feed the cat") }, singleLine = true,
+                    value = title, onValueChange = { title = it.take(40) }, label = { Text(if (free) "Item, like Library book" else "Step, like Feed the cat") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 )
-                OutlinedTextField(value = detail, onValueChange = { detail = it.take(140) }, label = { Text("How to do it (read aloud)") })
-                OutlinedTextField(
-                    value = amount, onValueChange = { amount = it.take(7) }, label = { Text("Earns") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                )
+                if (!free) {
+                    OutlinedTextField(value = detail, onValueChange = { detail = it.take(140) }, label = { Text("How to do it (read aloud)") })
+                    OutlinedTextField(
+                        value = amount, onValueChange = { amount = it.take(7) }, label = { Text("Earns") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { photo = !photo }) {
+                        Switch(checked = photo, onCheckedChange = { photo = it })
+                        Spacer(Modifier.width(10.dp))
+                        Text("Needs a photo to finish")
+                    }
+                }
             }
         },
         confirmButton = {
-            TextButton(enabled = title.isNotBlank() && cents != null, onClick = { onSave(emoji, title, detail, cents ?: 0) }) { Text("Add") }
+            TextButton(enabled = title.isNotBlank() && cents != null, onClick = { onSave(emoji, title, detail, if (free) 0 else cents ?: 0, photo && !free) }) { Text("Add") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
@@ -566,6 +692,21 @@ private fun FamilyTab(vm: AppViewModel, me: Member, family: Family?, members: Li
                 Text("FAMILY CODE", style = MaterialTheme.typography.labelSmall, color = HQ.TextSecondary)
                 Text(family?.joinCode ?: "------", style = MaterialTheme.typography.displaySmall, color = HQ.Cyan, letterSpacing = 6.sp)
                 Text("The other parent signs in on their phone and enters this code to join.", color = HQ.TextSecondary)
+            }
+        }
+        item {
+            var place by remember(family?.place) { mutableStateOf("") }
+            Panel(accent = HQ.Cyan) {
+                Text("WEATHER PLACE", style = MaterialTheme.typography.labelSmall, color = HQ.TextSecondary)
+                Text(family?.place ?: "Not set yet", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = place, onValueChange = { place = it.take(40) }, label = { Text("Town or ZIP code") }, singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(enabled = place.isNotBlank(), onClick = { haptics.tap(); vm.setPlace(place); place = "" }) { Text("Set") }
+                }
             }
         }
         item { Text("Profiles", style = MaterialTheme.typography.titleLarge) }

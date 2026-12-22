@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The one directory the updater writes to. Nothing else is shared. -->
+<!-- Only these two cache folders are shared: downloaded updates, and proof photos the camera writes. -->
 <paths>
     <cache-path
         name="updates"
         path="updates/" />
+    <cache-path
+        name="proof"
+        path="proof/" />
 </paths>

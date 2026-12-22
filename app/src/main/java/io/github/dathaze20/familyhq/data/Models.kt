@@ -15,6 +15,10 @@ data class Family(
     val name: String,
     val joinCode: String,
     val parentUids: List<String>,
+    /** Where the weather comes from. Set by a parent; never hard-coded. */
+    val place: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
 )
 
 data class Member(
@@ -40,6 +44,8 @@ data class Task(
     val cents: Long,
     /** Empty means every kid gets this task. */
     val kidIds: List<String>,
+    /** The kid takes a photo with the app's camera to finish this step. */
+    val needsPhoto: Boolean = false,
 )
 
 enum class CompletionStatus { PENDING, APPROVED, REJECTED }
@@ -53,6 +59,12 @@ data class Completion(
     val cents: Long,
     val title: String,
     val emoji: String,
+    /** Proof photo, small JPEG base64, taken in the app's own camera. */
+    val photo: String? = null,
+    /** When the app took the photo (phone clock, milliseconds). */
+    val photoTakenAt: Long? = null,
+    /** When the photo itself says it was taken, if the camera recorded it. */
+    val photoExifTime: String? = null,
 )
 
 data class LedgerEntry(
@@ -64,7 +76,77 @@ data class LedgerEntry(
 
 object Routines {
     const val MORNING = "morning"
+    const val AFTERNOON = "afternoon"
+    /** Extra paid jobs, any time of day: feed the cat, clean the closet. */
+    const val JOBS = "jobs"
+    /** Unpaid checklist before leaving the house: backpack, water, coat. */
+    const val READY = "ready"
+
+    val all = listOf(MORNING, AFTERNOON, JOBS, READY)
+
+    fun label(r: String) = when (r) {
+        MORNING -> "Morning Mission"
+        AFTERNOON -> "Afternoon Mission"
+        JOBS -> "Extra Jobs"
+        READY -> "Ready to Go"
+        else -> r
+    }
+
+    fun shortLabel(r: String) = when (r) {
+        MORNING -> "Morning"
+        AFTERNOON -> "Afternoon"
+        JOBS -> "Jobs"
+        READY -> "Ready to Go"
+        else -> r
+    }
+
+    fun emoji(r: String) = when (r) {
+        MORNING -> "🌅"
+        AFTERNOON -> "📚"
+        JOBS -> "💪"
+        READY -> "🎒"
+        else -> "⭐"
+    }
 }
+
+enum class EventKind { APPOINTMENT, SCHOOL, DAY_OFF, FAMILY, HOLIDAY }
+
+data class FamilyEvent(
+    val id: String,
+    val title: String,
+    /** yyyy-MM-dd */
+    val date: String,
+    val emoji: String,
+    val kind: EventKind,
+    /** Optional, as typed: "3:30 PM". */
+    val time: String = "",
+)
+
+enum class Stock { FULL, LOW, OUT }
+
+data class KitchenItem(
+    val id: String,
+    val name: String,
+    val emoji: String,
+    /** fridge, freezer or pantry */
+    val place: String,
+    val stock: Stock,
+)
+
+data class GroceryItem(
+    val id: String,
+    val name: String,
+    val done: Boolean,
+)
+
+data class Stroke(
+    val id: String,
+    val colorIndex: Int,
+    val width: Float,
+    /** x0, y0, x1, y1, ... each 0..1 of the board, so every screen size draws the same picture. */
+    val points: List<Float>,
+    val at: Long,
+)
 
 /** Something real a kid saves up for: the park, a favorite meal, a store trip. */
 data class Reward(
@@ -76,3 +158,6 @@ data class Reward(
     val photo: String?,
     val order: Int,
 )
+
+/** A proof photo taken in the app, plus what the app and the camera each say about when. */
+data class PhotoProof(val jpegBase64: String, val takenAt: Long, val exifTime: String?)

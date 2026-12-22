@@ -49,6 +49,11 @@ fun AppRoot(vm: AppViewModel) {
     val busy by vm.busy.collectAsState()
     val message by vm.message.collectAsState()
     val update by vm.update.collectAsState()
+    val weather by vm.weather.collectAsState()
+    val events by vm.events.collectAsState()
+    val kitchen by vm.kitchen.collectAsState()
+    val grocery by vm.grocery.collectAsState()
+    val strokes by vm.strokes.collectAsState()
 
     Box(
         Modifier
@@ -62,33 +67,35 @@ fun AppRoot(vm: AppViewModel) {
                 ),
             ),
     ) {
+        SeasonBackdrop(java.time.LocalDate.parse(today))
         when {
             !vm.firebaseReady -> FirebaseMissingScreen()
             uid == null -> SignInScreen(vm, haptics, busy)
             familyId == null -> LoadingScreen()
             familyId == "" -> FamilySetupScreen(vm, haptics, busy)
             else -> when (val s = screen) {
-                Screen.Picker -> PickerScreen(vm, members, family?.name ?: "", haptics)
+                Screen.Picker -> PickerScreen(vm, members, family?.name ?: "", today, weather, update, haptics)
 
                 is Screen.KidHome -> members.firstOrNull { it.id == s.kidId && it.role == Role.KID }
-                    ?.let { KidHomeScreen(vm, it, tasks, today, todayCompletions, pending, ledger, rewards, haptics) }
+                    ?.let { KidHomeScreen(vm, it, tasks, today, todayCompletions, pending, ledger, rewards, weather, events, haptics, speaker) }
                     ?: GoBack(vm)
 
                 is Screen.Mission -> members.firstOrNull { it.id == s.kidId && it.role == Role.KID }
-                    ?.let { MissionScreen(vm, it, tasks, today, todayCompletions, haptics, speaker) }
+                    ?.let { MissionScreen(vm, it, s.routine, tasks, today, todayCompletions, weather, haptics, speaker) }
                     ?: GoBack(vm)
 
                 is Screen.Goals -> members.firstOrNull { it.id == s.kidId && it.role == Role.KID }
                     ?.let { kid ->
                         val mine = Routine.tasksFor(kid.id, tasks, Routines.MORNING)
                         val done = Routine.doneTaskIds(kid.id, today, todayCompletions)
+                        val remaining = Routine.paidRemaining(kid.id, tasks, done)
                         GoalBoardScreen(
                             vm = vm,
                             kid = kid,
                             rewards = rewards,
                             balanceCents = Money.balance(ledger, kid.id),
                             pendingCents = Routine.pendingCents(kid.id, pending),
-                            remainingToday = mine.filter { it.id !in done },
+                            remainingToday = remaining,
                             dailyCents = mine.sumOf { it.cents },
                             haptics = haptics,
                             speaker = speaker,
@@ -97,8 +104,13 @@ fun AppRoot(vm: AppViewModel) {
                     ?: GoBack(vm)
 
                 is Screen.Parent -> members.firstOrNull { it.id == s.memberId && it.role == Role.PARENT }
-                    ?.let { ParentScreen(vm, it, family, members, tasks, pending, ledger, rewards, haptics) }
+                    ?.let { ParentScreen(vm, it, family, members, tasks, pending, ledger, rewards, update, haptics) }
                     ?: GoBack(vm)
+
+                is Screen.Calendar -> CalendarScreen(vm, events, today, s.back, s.parent, haptics)
+                is Screen.Weather -> WeatherScreen(vm, weather, family, s.back, haptics, speaker)
+                is Screen.Kitchen -> KitchenScreen(vm, kitchen, grocery, s.back, s.parent, haptics)
+                is Screen.Draw -> DrawScreen(vm, strokes, s.back, s.parent, haptics)
             }
         }
 

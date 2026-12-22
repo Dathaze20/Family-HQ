@@ -9,6 +9,15 @@ import com.google.firebase.firestore.FirebaseFirestore
 import io.github.dathaze20.familyhq.FamilyHqApp
 import io.github.dathaze20.familyhq.auth.GoogleSignIn
 import io.github.dathaze20.familyhq.data.Completion
+import io.github.dathaze20.familyhq.data.EventKind
+import io.github.dathaze20.familyhq.data.FamilyEvent
+import io.github.dathaze20.familyhq.data.GroceryItem
+import io.github.dathaze20.familyhq.data.KitchenItem
+import io.github.dathaze20.familyhq.data.PhotoProof
+import io.github.dathaze20.familyhq.data.Stock
+import io.github.dathaze20.familyhq.data.Stroke
+import io.github.dathaze20.familyhq.data.Weather
+import io.github.dathaze20.familyhq.data.WeatherClient
 import io.github.dathaze20.familyhq.data.Family
 import io.github.dathaze20.familyhq.data.FamilyRepository
 import io.github.dathaze20.familyhq.data.LedgerEntry
@@ -38,9 +47,15 @@ import java.time.LocalDate
 sealed interface Screen {
     data object Picker : Screen
     data class KidHome(val kidId: String) : Screen
-    data class Mission(val kidId: String) : Screen
+    data class Mission(val kidId: String, val routine: String) : Screen
     data class Goals(val kidId: String) : Screen
     data class Parent(val memberId: String) : Screen
+
+    /** Shared rooms. [back] is where the back arrow returns; [parent] unlocks editing. */
+    data class Calendar(val back: Screen, val parent: Boolean) : Screen
+    data class Weather(val back: Screen) : Screen
+    data class Kitchen(val back: Screen, val parent: Boolean) : Screen
+    data class Draw(val back: Screen, val parent: Boolean) : Screen
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -84,6 +99,49 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val pending: StateFlow<List<Completion>> = perFamily(emptyList()) { r, f -> r.pending(f) }
     val ledger: StateFlow<List<LedgerEntry>> = perFamily(emptyList()) { r, f -> r.ledger(f) }
     val rewards: StateFlow<List<Reward>> = perFamily(emptyList()) { r, f -> r.rewards(f) }
+    val events: StateFlow<List<FamilyEvent>> = perFamily(emptyList()) { r, f -> r.events(f) }
+    val kitchen: StateFlow<List<KitchenItem>> = perFamily(emptyList()) { r, f -> r.kitchen(f) }
+    val grocery: StateFlow<List<GroceryItem>> = perFamily(emptyList()) { r, f -> r.grocery(f) }
+    val strokes: StateFlow<List<Stroke>> = perFamily(emptyList()) { r, f -> r.strokes(f) }
+
+    // ---------- weather ----------
+
+    private val _weather = MutableStateFlow<Weather?>(null)
+    val weather: StateFlow<Weather?> = _weather.asStateFlow()
+
+    /** Refreshes at most every half hour, and right away when the place changes. */
+    fun refreshWeather(force: Boolean = false) {
+        val f = family.value ?: return
+        val lat = f.latitude ?: return
+        val lon = f.longitude ?: return
+        val w = _weather.value
+        if (!force && w != null && System.currentTimeMillis() - w.fetchedAt < WEATHER_INTERVAL_MS) return
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { WeatherClient.today(lat, lon) } }
+                .onSuccess { _weather.value = it }
+        }
+    }
+
+    init {
+        viewModelScope.launch {
+            family.map { it?.latitude to it?.longitude }.collect { (lat, _) -> if (lat != null) refreshWeather(force = true) }
+        }
+    }
+
+    fun setPlace(query: String) {
+        val f = familyId.value?.takeIf { it.isNotEmpty() } ?: return
+        val r = repo ?: return
+        viewModelScope.launch {
+            val place = runCatching { withContext(Dispatchers.IO) { WeatherClient.findPlace(query) } }.getOrNull()
+            if (place == null) {
+                _message.value = "Couldn't find \"$query\". Try a city name or ZIP code."
+            } else {
+                runCatching { r.setPlace(f, place.name, place.latitude, place.longitude) }
+                    .onSuccess { _message.value = "Weather set to ${place.name}." }
+                    .onFailure { _message.value = it.message ?: "Could not save." }
+            }
+        }
+    }
 
     val todayCompletions: StateFlow<List<Completion>> =
         combine(familyId, _today) { fid, day -> fid to day }
@@ -155,13 +213,59 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- routine ----------
 
-    fun addTask(emoji: String, title: String, detail: String, cents: Long) = familyWork { r, f ->
-        r.addTask(f, emoji.ifBlank { "⭐" }, title.trim(), detail.trim(), cents, (tasks.value.maxOfOrNull { it.order } ?: -1) + 1)
-    }
+    fun addTask(routine: String, emoji: String, title: String, detail: String, cents: Long, needsPhoto: Boolean) =
+        familyWork { r, f ->
+            r.addTask(f, routine, emoji.ifBlank { "⭐" }, title.trim(), detail.trim(), cents, needsPhoto, nextOrder())
+        }
+
+    private fun nextOrder() = (tasks.value.maxOfOrNull { it.order } ?: -1) + 1
+
+    fun addRoutineStarters(routine: String) = familyWork { r, f -> r.addRoutineStarters(f, routine, nextOrder()) }
+
+    fun setTaskPhoto(id: String, needsPhoto: Boolean) = familyWork { r, f -> r.setTaskPhoto(f, id, needsPhoto) }
 
     fun deleteTask(id: String) = familyWork { r, f -> r.deleteTask(f, id) }
 
-    fun markDone(kidId: String, task: Task) = familyWork { r, f -> r.markDone(f, kidId, task, _today.value) }
+    fun markDone(kidId: String, task: Task, proof: PhotoProof? = null) =
+        familyWork { r, f -> r.markDone(f, kidId, task, _today.value, proof) }
+
+    fun undo(kidId: String, task: Task) = familyWork { r, f -> r.undo(f, kidId, task, _today.value) }
+
+    // ---------- calendar ----------
+
+    fun addEvent(title: String, date: String, time: String, emoji: String, kind: EventKind) = familyWork { r, f ->
+        r.addEvent(f, title.trim(), date, time.trim(), emoji.ifBlank { "📅" }, kind)
+    }
+
+    fun deleteEvent(id: String) = familyWork { r, f -> r.deleteEvent(f, id) }
+
+    // ---------- kitchen ----------
+
+    fun addKitchenItem(emoji: String, name: String, place: String) = familyWork { r, f ->
+        r.addKitchenItem(f, emoji.ifBlank { "🍽️" }, name.trim(), place)
+    }
+
+    fun addKitchenStarters() = familyWork { r, f -> r.addKitchenStarters(f) }
+
+    fun setStock(id: String, stock: Stock) = familyWork { r, f -> r.setStock(f, id, stock) }
+
+    fun deleteKitchenItem(id: String) = familyWork { r, f -> r.deleteKitchenItem(f, id) }
+
+    fun addGrocery(name: String) = familyWork { r, f -> r.addGrocery(f, name.trim()) }
+
+    fun setGroceryDone(id: String, done: Boolean) = familyWork { r, f -> r.setGroceryDone(f, id, done) }
+
+    fun finishShopping(restocked: List<KitchenItem>) = familyWork { r, f ->
+        r.finishShopping(f, grocery.value.filter { it.done }, restocked)
+    }
+
+    // ---------- drawing board ----------
+
+    fun addStroke(colorIndex: Int, width: Float, points: List<Float>) = familyWork { r, f ->
+        r.addStroke(f, colorIndex, width, points)
+    }
+
+    fun clearBoard() = familyWork { r, f -> r.clearBoard(f) }
 
     // ---------- rewards ----------
 
@@ -211,10 +315,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             else -> Unit
         }
         lastCheck = now
+        if (force) _update.value = UpdateState.Checking
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) { updater.check(AppUpdater.GITHUB_REPO) }
-            // A quiet check never shows failures; a parent pressing the button does.
-            _update.value = if (result is UpdateState.Failed && !force) UpdateState.Idle else result
+            // A quiet check only ever shows a found update; pressing the button shows the answer.
+            _update.value = if (!force && result !is UpdateState.Available) UpdateState.Idle else result
         }
     }
 
@@ -281,6 +386,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private companion object {
         const val UPDATE_INTERVAL_MS = 3 * 60 * 60 * 1000L
+        const val WEATHER_INTERVAL_MS = 30 * 60 * 1000L
     }
 
     override fun onCleared() {

@@ -73,7 +73,7 @@ service cloud.firestore {
 
       match /{sub}/{doc} {
         allow read: if isParent(fid);
-        allow write: if isParentAfter(fid) && sub in ['members', 'tasks', 'completions', 'rewards'];
+        allow write: if isParentAfter(fid) && sub in ['members', 'tasks', 'completions', 'rewards', 'events', 'kitchen', 'grocery', 'strokes'];
       }
     }
   }

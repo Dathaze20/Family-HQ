@@ -30,22 +30,20 @@ sideloaded for now.
 - Outing/behavior mode: deliberately left out for now.
 - AR: later, not now.
 
-## Roadmap (next phases, in rough order)
+## Roadmap
 
-1. (Done) Goal Board and parent Rewards section.
-2. Photo proof for key steps (bed made, floor clear, dressed): in-app camera only (no gallery),
-   app-stamped time, EXIF as a background second check, optional Gemini pre-check, parent decides.
-   Firestore docs, small JPEGs (no paid Storage bucket).
-3. Family calendar: appointments, special school days (pajama day), days off, holidays. Kids see it.
-4. Visual weather (top right, no numbers): animated scene plus the clothes needed (coat, hat).
-   Open-Meteo, no key. Location set by the parents, never hard-coded.
-5. Seasonal and holiday theming that changes automatically.
-6. Ready to Go checklist: bag, homework, water, juice, snacks, hat, coat.
-7. Fridge view and shared grocery list.
-8. Family drawing board (idea credited to NetworkChuck's The Burrow; written fresh in Compose).
-9. Afternoon routine, homework, extra paid jobs (feed the cat, clean the closet).
-10. Home screen widget, backup/export. (In-app updater: done.)
-11. Voice: "what's next?" and "how much do I have?".
+Done: Goal Board and Rewards; photo proof (camera only, app time plus EXIF check, parent decides);
+family calendar with automatic US holidays; visual weather with what to wear (Open-Meteo, place set
+by parents in Family); seasonal backdrop and holiday banners; Ready to Go checklist (cold gear hides
+on warm days); afternoon routine and extra paid jobs; kitchen (fridge, freezer, pantry) feeding a
+shopping list; live family drawing board; voice questions (weather, money, what's next, what's
+coming up); in-app updater with a button on the profile screen and in the parent menu.
+
+Still to do:
+1. Home screen widget.
+2. Backup and export (ledger as CSV).
+3. Optional Gemini pre-check of proof photos.
+4. AR, later.
 
 ## Conventions
 

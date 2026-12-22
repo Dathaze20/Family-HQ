@@ -43,6 +43,9 @@ class FamilyRepository(private val db: FirebaseFirestore) {
             name = d.getString("name") ?: "",
             joinCode = d.getString("joinCode") ?: "",
             parentUids = (d.get("parentUids") as? List<*>)?.filterIsInstance<String>() ?: emptyList(),
+            place = d.getString("place"),
+            latitude = d.getDouble("latitude"),
+            longitude = d.getDouble("longitude"),
         )
     }
 
@@ -80,8 +83,45 @@ class FamilyRepository(private val db: FirebaseFirestore) {
             order = (d.getLong("order") ?: 0L).toInt(),
             cents = d.getLong("cents") ?: 0L,
             kidIds = (d.get("kidIds") as? List<*>)?.filterIsInstance<String>() ?: emptyList(),
+            needsPhoto = d.getBoolean("needsPhoto") ?: false,
         )
     }
+
+    fun events(fid: String): Flow<List<FamilyEvent>> = queryFlow(family(fid).collection("events")) { d ->
+        FamilyEvent(
+            id = d.id,
+            title = d.getString("title") ?: "",
+            date = d.getString("date") ?: "",
+            emoji = d.getString("emoji") ?: "📅",
+            kind = runCatching { EventKind.valueOf(d.getString("kind") ?: "") }.getOrDefault(EventKind.FAMILY),
+            time = d.getString("time") ?: "",
+        )
+    }
+
+    fun kitchen(fid: String): Flow<List<KitchenItem>> = queryFlow(family(fid).collection("kitchen")) { d ->
+        KitchenItem(
+            id = d.id,
+            name = d.getString("name") ?: "",
+            emoji = d.getString("emoji") ?: "🍽️",
+            place = d.getString("place") ?: "fridge",
+            stock = runCatching { Stock.valueOf(d.getString("stock") ?: "") }.getOrDefault(Stock.FULL),
+        )
+    }
+
+    fun grocery(fid: String): Flow<List<GroceryItem>> = queryFlow(family(fid).collection("grocery")) { d ->
+        GroceryItem(id = d.id, name = d.getString("name") ?: "", done = d.getBoolean("done") ?: false)
+    }
+
+    fun strokes(fid: String): Flow<List<Stroke>> =
+        queryFlow(family(fid).collection("strokes").orderBy("at").limitToLast(MAX_STROKES)) { d ->
+            Stroke(
+                id = d.id,
+                colorIndex = (d.getLong("color") ?: 0L).toInt(),
+                width = (d.getDouble("width") ?: 8.0).toFloat(),
+                points = (d.get("points") as? List<*>)?.mapNotNull { (it as? Number)?.toFloat() } ?: emptyList(),
+                at = d.getLong("at") ?: 0L,
+            )
+        }
 
     /** Today's check-offs plus anything still waiting on a parent from earlier days. */
     fun completions(fid: String, date: String): Flow<List<Completion>> =
@@ -112,6 +152,9 @@ class FamilyRepository(private val db: FirebaseFirestore) {
         cents = d.getLong("cents") ?: 0L,
         title = d.getString("title") ?: "",
         emoji = d.getString("emoji") ?: "⭐",
+        photo = d.getString("photo"),
+        photoTakenAt = d.getLong("photoTakenAt"),
+        photoExifTime = d.getString("photoExifTime"),
     )
 
     // ---------- family setup ----------
@@ -133,14 +176,15 @@ class FamilyRepository(private val db: FirebaseFirestore) {
         batch.set(db.collection("joinCodes").document(code), mapOf("familyId" to fid))
         batch.set(db.collection("users").document(uid), mapOf("familyId" to fid))
         batch.set(family(fid).collection("members").document(uid), memberMap(parentName, Role.PARENT, 0, null, 0))
-        DefaultRoutine.morning.forEachIndexed { i, s ->
+        Routines.all.forEach { r ->
+            DefaultRoutine.forRoutine(r).forEachIndexed { i, s ->
+                batch.set(family(fid).collection("tasks").document(), seedMap(s, r, i))
+            }
+        }
+        Kitchen.starters.forEach { (emoji, name, place) ->
             batch.set(
-                family(fid).collection("tasks").document(),
-                mapOf(
-                    "title" to s.title, "detail" to s.detail, "emoji" to s.emoji,
-                    "routine" to Routines.MORNING, "order" to i, "cents" to s.cents,
-                    "kidIds" to emptyList<String>(),
-                ),
+                family(fid).collection("kitchen").document(),
+                mapOf("name" to name, "emoji" to emoji, "place" to place, "stock" to Stock.FULL.name),
             )
         }
         Goals.starterRewards.forEachIndexed { i, (emoji, title, cents) ->
@@ -225,14 +269,114 @@ class FamilyRepository(private val db: FirebaseFirestore) {
 
     // ---------- routine ----------
 
-    suspend fun addTask(fid: String, emoji: String, title: String, detail: String, cents: Long, order: Int) {
+    private fun seedMap(s: DefaultRoutine.Seed, routine: String, order: Int) = mapOf(
+        "title" to s.title, "detail" to s.detail, "emoji" to s.emoji,
+        "routine" to routine, "order" to order, "cents" to s.cents,
+        "kidIds" to emptyList<String>(), "needsPhoto" to s.photo,
+    )
+
+    suspend fun addTask(
+        fid: String, routine: String, emoji: String, title: String, detail: String,
+        cents: Long, needsPhoto: Boolean, order: Int,
+    ) {
         family(fid).collection("tasks").document().set(
             mapOf(
                 "title" to title, "detail" to detail, "emoji" to emoji,
-                "routine" to Routines.MORNING, "order" to order, "cents" to cents,
-                "kidIds" to emptyList<String>(),
+                "routine" to routine, "order" to order, "cents" to cents,
+                "kidIds" to emptyList<String>(), "needsPhoto" to needsPhoto,
             ),
         ).await()
+    }
+
+    /** Fills an empty routine with its starter steps (for families made before it existed). */
+    suspend fun addRoutineStarters(fid: String, routine: String, startOrder: Int) {
+        val batch = db.batch()
+        DefaultRoutine.forRoutine(routine).forEachIndexed { i, s ->
+            batch.set(family(fid).collection("tasks").document(), seedMap(s, routine, startOrder + i))
+        }
+        batch.commit().await()
+    }
+
+    suspend fun setTaskPhoto(fid: String, taskId: String, needsPhoto: Boolean) {
+        family(fid).collection("tasks").document(taskId).update("needsPhoto", needsPhoto).await()
+    }
+
+    // ---------- weather place ----------
+
+    suspend fun setPlace(fid: String, place: String, lat: Double, lon: Double) {
+        family(fid).update(mapOf("place" to place, "latitude" to lat, "longitude" to lon)).await()
+    }
+
+    // ---------- calendar ----------
+
+    suspend fun addEvent(fid: String, title: String, date: String, time: String, emoji: String, kind: EventKind) {
+        family(fid).collection("events").document().set(
+            mapOf("title" to title, "date" to date, "time" to time, "emoji" to emoji, "kind" to kind.name),
+        ).await()
+    }
+
+    suspend fun deleteEvent(fid: String, id: String) {
+        family(fid).collection("events").document(id).delete().await()
+    }
+
+    // ---------- kitchen ----------
+
+    suspend fun addKitchenItem(fid: String, emoji: String, name: String, place: String) {
+        family(fid).collection("kitchen").document().set(
+            mapOf("name" to name, "emoji" to emoji, "place" to place, "stock" to Stock.FULL.name),
+        ).await()
+    }
+
+    suspend fun addKitchenStarters(fid: String) {
+        val batch = db.batch()
+        Kitchen.starters.forEach { (emoji, name, place) ->
+            batch.set(
+                family(fid).collection("kitchen").document(),
+                mapOf("name" to name, "emoji" to emoji, "place" to place, "stock" to Stock.FULL.name),
+            )
+        }
+        batch.commit().await()
+    }
+
+    suspend fun setStock(fid: String, id: String, stock: Stock) {
+        family(fid).collection("kitchen").document(id).update("stock", stock.name).await()
+    }
+
+    suspend fun deleteKitchenItem(fid: String, id: String) {
+        family(fid).collection("kitchen").document(id).delete().await()
+    }
+
+    suspend fun addGrocery(fid: String, name: String) {
+        family(fid).collection("grocery").document().set(mapOf("name" to name, "done" to false)).await()
+    }
+
+    suspend fun setGroceryDone(fid: String, id: String, done: Boolean) {
+        family(fid).collection("grocery").document(id).update("done", done).await()
+    }
+
+    /** After shopping: clears checked items and marks every kitchen item bought as Full again. */
+    suspend fun finishShopping(fid: String, doneGrocery: List<GroceryItem>, restocked: List<KitchenItem>) {
+        val batch = db.batch()
+        doneGrocery.forEach { batch.delete(family(fid).collection("grocery").document(it.id)) }
+        restocked.forEach { batch.update(family(fid).collection("kitchen").document(it.id), "stock", Stock.FULL.name) }
+        batch.commit().await()
+    }
+
+    // ---------- drawing board ----------
+
+    suspend fun addStroke(fid: String, colorIndex: Int, width: Float, points: List<Float>) {
+        family(fid).collection("strokes").document().set(
+            mapOf("color" to colorIndex, "width" to width, "points" to points, "at" to System.currentTimeMillis()),
+        ).await()
+    }
+
+    suspend fun clearBoard(fid: String) {
+        val docs = family(fid).collection("strokes").get().await().documents
+        docs.chunked(400).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { batch.delete(it.reference) }
+            batch.commit().await()
+        }
     }
 
     suspend fun deleteTask(fid: String, taskId: String) {
@@ -241,14 +385,26 @@ class FamilyRepository(private val db: FirebaseFirestore) {
 
     // ---------- the day ----------
 
-    suspend fun markDone(fid: String, kidId: String, task: Task, date: String) {
+    /**
+     * A step that pays, or has a photo, waits for a parent. A free checklist item (Ready to Go)
+     * is simply done: nothing to approve.
+     */
+    suspend fun markDone(fid: String, kidId: String, task: Task, date: String, proof: PhotoProof?) {
+        val needsOk = task.cents > 0 || proof != null
         family(fid).collection("completions").document(Routine.completionId(date, kidId, task.id)).set(
             mapOf(
-                "taskId" to task.id, "kidId" to kidId, "date" to date, "status" to "pending",
+                "taskId" to task.id, "kidId" to kidId, "date" to date,
+                "status" to if (needsOk) "pending" else "approved",
                 "cents" to task.cents, "title" to task.title, "emoji" to task.emoji,
+                "photo" to proof?.jpegBase64, "photoTakenAt" to proof?.takenAt, "photoExifTime" to proof?.exifTime,
                 "doneAt" to FieldValue.serverTimestamp(),
             ),
         ).await()
+    }
+
+    /** Un-checks a free checklist item. */
+    suspend fun undo(fid: String, kidId: String, task: Task, date: String) {
+        family(fid).collection("completions").document(Routine.completionId(date, kidId, task.id)).delete().await()
     }
 
     /** Approving pays: the completion flips and a ledger entry is written in one batch. */
@@ -311,5 +467,6 @@ class FamilyRepository(private val db: FirebaseFirestore) {
 
     private companion object {
         const val TAG = "FamilyRepository"
+        const val MAX_STROKES = 600L
     }
 }

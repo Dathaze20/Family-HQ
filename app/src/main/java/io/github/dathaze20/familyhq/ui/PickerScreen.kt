@@ -32,24 +32,46 @@ import androidx.compose.ui.unit.dp
 import io.github.dathaze20.familyhq.data.Member
 import io.github.dathaze20.familyhq.data.Pin
 import io.github.dathaze20.familyhq.data.Role
+import java.time.LocalDate
 import java.time.LocalTime
+import io.github.dathaze20.familyhq.data.Weather
+import io.github.dathaze20.familyhq.update.UpdateState
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.navigationBarsPadding
 
 /** "Who's here?" Big circles like a TV profile screen. Kids tap straight in; parents need a PIN. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun PickerScreen(vm: AppViewModel, members: List<Member>, familyName: String, haptics: Haptics) {
+fun PickerScreen(
+    vm: AppViewModel,
+    members: List<Member>,
+    familyName: String,
+    today: String,
+    weather: Weather?,
+    update: UpdateState,
+    haptics: Haptics,
+) {
     var pinFor by remember { mutableStateOf<Member?>(null) }
     val ordered = members.sortedWith(compareBy({ it.role != Role.KID }, { it.order }, { it.name }))
 
     Column(
-        Modifier.fillMaxSize().statusBarsPadding().padding(24.dp),
+        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Spacer(Modifier.height(32.dp))
+        // Weather on the left, the app's own update button on the right.
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            WeatherChip(weather, haptics) { vm.go(Screen.Weather(Screen.Picker)) }
+            Spacer(Modifier.weight(1f))
+            UpdateButton(update, vm, haptics)
+        }
+        Spacer(Modifier.height(12.dp))
+        HolidayBanner(LocalDate.parse(today))
+        Spacer(Modifier.height(12.dp))
         Text(familyName.uppercase(), style = MaterialTheme.typography.labelSmall, color = HQ.TextSecondary)
         Spacer(Modifier.height(6.dp))
         Text(greeting() + ". Who's here?", style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(24.dp))
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally),
@@ -75,6 +97,14 @@ fun PickerScreen(vm: AppViewModel, members: List<Member>, familyName: String, ha
                 textAlign = TextAlign.Center,
             )
         }
+        Spacer(Modifier.weight(1f))
+        // Family rooms anyone can open without picking a profile.
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().height(92.dp)) {
+            Tile("📅", "Calendar", null, HQ.Violet, haptics, Modifier.weight(1f).fillMaxHeight()) { vm.go(Screen.Calendar(Screen.Picker, parent = false)) }
+            Tile("🧊", "Kitchen", null, HQ.Orange, haptics, Modifier.weight(1f).fillMaxHeight()) { vm.go(Screen.Kitchen(Screen.Picker, parent = false)) }
+            Tile("🎨", "Draw", null, HQ.Pink, haptics, Modifier.weight(1f).fillMaxHeight()) { vm.go(Screen.Draw(Screen.Picker, parent = false)) }
+        }
+        Spacer(Modifier.height(8.dp))
     }
 
     pinFor?.let { m ->

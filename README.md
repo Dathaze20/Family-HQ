@@ -24,27 +24,31 @@ Family HQ takes a different line:
 | | |
 |---|---|
 | **Profile circles** | A "Who's here?" screen of round profile pictures, like a TV streaming app. Kids tap straight in. Parents are protected by a 4-digit PIN. |
-| **Morning Mission** | The routine as one card at a time: emoji, clear instructions, read-aloud button, a huge Done button and a progress ring on the kid's home screen. |
+| **Kid home** | Everything on one screen, no scrolling: wallet, goal bar, what to do right now, and a tile for every room. |
+| **Missions** | Morning and afternoon routines plus extra paid jobs, one card at a time: emoji, clear instructions, read-aloud button and a huge Done button. |
+| **Photo proof** | Parents mark steps like "make your bed" as needing a photo. The kid takes it with the camera from inside the app (no gallery), and the parent sees it with a check that the camera's own time matches. |
+| **Ready to Go** | A free checklist before leaving the house: backpack, homework, water, snacks. Coat and hat only show when it's actually cold. |
+| **Weather** | A picture and a word, not numbers: the clothes to wear glow, and it reads itself out loud. Free Open-Meteo data, no account. |
+| **Calendar** | Appointments, school days and days off that the whole family sees, with US holidays filled in by themselves. |
+| **Kitchen** | Fridge, freezer and pantry. Tap anything that's running low and it lands on the shared shopping list. |
+| **Drawing board** | A live family board: draw on one phone, it shows up on the other. |
+| **Voice** | Kids tap the mic and ask "what's the weather?", "how much money do I have?", "what's next?" or "when is Christmas?". |
+| **Seasons** | Snow, leaves, petals or fireflies drift in the background, and a banner counts down to the next holiday. |
 | **Wallet** | Each kid's balance in real dollars, plus what is still waiting for a parent's OK. |
 | **Goal Board** | Real rewards with a photo and a price: the park, a favorite meal, a store trip. Tap one to see exactly which jobs close the gap today, and how many more mornings it takes. Kids pick a goal and watch the bar fill; switching goals never loses money. |
 | **Approvals** | Every checked-off step lands in the parent's queue. Approve pays it, reject sends it back to do again. |
 | **Spent and Bonus** | Record a purchase or add a bonus. The money history is append-only, so every balance can be traced. |
-| **Routine editor** | Add or remove steps and set what each one earns. |
+| **Routine editor** | Morning, afternoon, jobs and Ready to Go: add or remove steps, set what each one earns, and switch photo proof on or off. |
 | **Rewards editor** | Parents add rewards with a real photo and price, see who is saving for what and who can already afford it, and cash a reward in with one tap. |
 | **Two parents, live** | Sign in with Google on each parent's phone. The second parent joins with a 6-character family code. Changes sync instantly. |
-| **Updates itself** | Checks GitHub Releases on its own and offers new versions with a one-tap banner. |
+| **Updates itself** | Checks GitHub Releases on its own and offers new versions with a one-tap banner. There's also an update button on the profile screen and in the parent menu. |
 | **Feels good to use** | Dark, neon control-center look, spring animations, and crisp haptics on every tap. |
 
 ## Coming next
 
-- Photo proof for key steps, taken inside the app only, with an AI pre-check and the parent as the final say
-- Family calendar with special school days, days off and holidays
-- Fridge view and shared grocery list
-- Visual weather in the corner that shows the coat and hat when it is cold
-- Ready to Go checklist: bag, homework, water, snacks, coat
-- Family drawing board
-- Afternoon routine and homework
 - Home screen widget
+- Backup and export
+- AR, later
 
 ## How it works
 

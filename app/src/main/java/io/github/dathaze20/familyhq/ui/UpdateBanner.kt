@@ -2,6 +2,9 @@ package io.github.dathaze20.familyhq.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -81,5 +84,42 @@ fun UpdateBanner(state: UpdateState, vm: AppViewModel, haptics: Haptics, modifie
                 modifier = Modifier.fillMaxWidth().padding(end = 10.dp, bottom = 6.dp).height(6.dp),
             )
         }
+    }
+}
+
+/**
+ * The always-visible update button, like the other apps: tap to check now. A dot means an update
+ * is ready, and tapping then installs it.
+ */
+@Composable
+fun UpdateButton(state: UpdateState, vm: AppViewModel, haptics: Haptics) {
+    val ready = state is UpdateState.Available
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (ready) HQ.Cyan.copy(alpha = 0.2f) else HQ.SurfaceRaised)
+            .border(1.dp, if (ready) HQ.Cyan else HQ.Outline, RoundedCornerShape(50))
+            .clickable {
+                haptics.tap()
+                if (ready) vm.installUpdate() else vm.checkForUpdate(force = true)
+            }
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        if (state is UpdateState.Checking) {
+            CircularProgressIndicator(Modifier.size(18.dp), color = HQ.Cyan, strokeWidth = 2.dp)
+        } else {
+            Icon(Icons.Filled.SystemUpdate, contentDescription = null, tint = if (ready) HQ.Cyan else HQ.TextSecondary, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.width(6.dp))
+        Text(
+            when (state) {
+                is UpdateState.Available -> "Update"
+                is UpdateState.Downloading -> "${state.percent}%"
+                else -> "v${vm.versionName}"
+            },
+            style = MaterialTheme.typography.labelLarge,
+            color = if (ready) HQ.Cyan else HQ.TextSecondary,
+        )
     }
 }

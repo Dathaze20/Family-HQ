@@ -6,10 +6,10 @@ package io.github.dathaze20.familyhq.data
  */
 object DefaultRoutine {
 
-    data class Seed(val emoji: String, val title: String, val detail: String, val cents: Long)
+    data class Seed(val emoji: String, val title: String, val detail: String, val cents: Long, val photo: Boolean = false)
 
     val morning = listOf(
-        Seed("🛏️", "Make your bed", "Pull the blanket up flat and put the pillow at the top.", 25),
+        Seed("🛏️", "Make your bed", "Pull the blanket up flat and put the pillow at the top.", 25, photo = true),
         Seed("🪥", "Brush your teeth", "Two minutes. Top, bottom, front and back.", 25),
         Seed("🧼", "Wash your face", "Warm water and soap, then dry off with your towel.", 25),
         Seed("🦶", "Wash your feet", "Soap between the toes, rinse, and dry them all the way.", 25),
@@ -17,7 +17,39 @@ object DefaultRoutine {
         Seed("👕", "Shirt on", "Tag in the back, logo in the front. Check it is not inside out.", 25),
         Seed("👖", "Pants on", "Zipper in the front, button closed.", 25),
         Seed("🧦", "Socks on", "Both socks, all the way up. Bonus money for this one.", 50),
-        Seed("👟", "Sneakers on and tied", "Both shoes on the right feet, laces tied tight.", 25),
-        Seed("🧹", "Floor check", "Nothing on the floor. Toys and clothes put away.", 25),
+        Seed("👟", "Sneakers on and tied", "Both shoes on the right feet, laces tied tight.", 25, photo = true),
+        Seed("🧹", "Floor check", "Nothing on the floor. Toys and clothes put away.", 25, photo = true),
     )
+
+    val afternoon = listOf(
+        Seed("🧥", "Coat and shoes away", "Hang up your coat and put your shoes by the door.", 25),
+        Seed("🍎", "Snack and water", "Eat your snack and drink some water before homework.", 0),
+        Seed("📚", "Homework done", "Finish every page. Take a photo of it when you are done.", 50, photo = true),
+        Seed("🎒", "Pack your backpack", "Homework folder, books and anything that needs signing.", 25),
+    )
+
+    val jobs = listOf(
+        Seed("🐱", "Feed the cat", "Fill the food bowl and give fresh water.", 25),
+        Seed("🐦", "Feed the birds", "Fill the bird feeder.", 25),
+        Seed("🚪", "Clean the closet", "Clothes hung up, shoes lined up, nothing on the floor.", 100, photo = true),
+    )
+
+    /** Ready to Go pays nothing: it is about leaving the house with everything. */
+    val ready = listOf(
+        Seed("🎒", "Backpack", "", 0),
+        Seed("📁", "Homework folder", "", 0),
+        Seed("💧", "Water bottle", "", 0),
+        Seed("🧃", "Juice", "", 0),
+        Seed("🍪", "Snacks", "", 0),
+        Seed("🧢", "Hat", "", 0),
+        Seed("🧥", "Coat", "", 0),
+    )
+
+    fun forRoutine(r: String) = when (r) {
+        Routines.MORNING -> morning
+        Routines.AFTERNOON -> afternoon
+        Routines.JOBS -> jobs
+        Routines.READY -> ready
+        else -> emptyList()
+    }
 }
