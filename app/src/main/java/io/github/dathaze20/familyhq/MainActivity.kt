@@ -33,6 +33,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         vm.refreshDay()
         vm.refreshWeather()
+        vm.loadPhoneEvents()
         vm.checkForUpdate()
     }
 }

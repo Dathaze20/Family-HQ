@@ -33,6 +33,7 @@ import io.github.dathaze20.familyhq.data.Member
 import io.github.dathaze20.familyhq.data.Pin
 import io.github.dathaze20.familyhq.data.Role
 import java.time.LocalDate
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
@@ -61,6 +62,7 @@ fun PickerScreen(
     haptics: Haptics,
 ) {
     var pinFor by remember { mutableStateOf<Member?>(null) }
+    val familyEvents by vm.events.collectAsState()
     // A parent with no PIN must make one before the parent area opens, so kids can't wander in.
     var newPinFor by remember { mutableStateOf<Member?>(null) }
     var newPinFirst by remember { mutableStateOf<String?>(null) }
@@ -114,7 +116,7 @@ fun PickerScreen(
                 }
                 if (!short) {
                     Spacer(Modifier.height(10.dp))
-                    HolidayBanner(LocalDate.parse(today))
+                    HolidayBanner(LocalDate.parse(today), events = familyEvents)
                     Spacer(Modifier.height(10.dp))
                     FitText(familyName.uppercase(), MaterialTheme.typography.labelSmall, color = HQ.TextSecondary)
                 }

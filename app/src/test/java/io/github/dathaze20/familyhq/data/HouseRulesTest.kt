@@ -210,3 +210,28 @@ class EraserTest {
         assertTrue(Eraser.hits(listOf(s("a", 0.1f, 0.1f, 0.2f, 0.2f)), listOf(0.9f, 0.9f), 0.02f).isEmpty())
     }
 }
+
+class BirthdayTest {
+    private val today = LocalDate.of(2026, 12, 22)
+    private val bday = FamilyEvent("b1", "Mason's birthday", "2019-12-23", "🎂", EventKind.BIRTHDAY)
+
+    @Test fun birthdaysComeBackEveryYear() {
+        val all = Calendar.merged(listOf(bday), today)
+        assertEquals(listOf("Mason's birthday"), Calendar.on(all, LocalDate.of(2026, 12, 23)).map { it.title })
+        assertEquals(listOf("Mason's birthday"), Calendar.on(all, LocalDate.of(2027, 12, 23)).map { it.title })
+        assertEquals("b1", Calendar.baseId(Calendar.on(all, LocalDate.of(2026, 12, 23)).first().id))
+    }
+
+    @Test fun bannerTheDayBefore() {
+        assertEquals("🎂 Mason's birthday is tomorrow", Seasons.look(today, listOf(bday)).banner)
+        assertEquals("🎂 Happy Mason's birthday!", Seasons.look(LocalDate.of(2026, 12, 23), listOf(bday)).banner)
+    }
+
+    @Test fun phoneEventPictures() {
+        assertEquals("🎂", EventEmoji.guess("Grandma Birthday"))
+        assertEquals("🛌", EventEmoji.guess("Pajama Day"))
+        assertEquals("🎉", EventEmoji.guess("No School - Winter Recess"))
+        assertEquals("🦷", EventEmoji.guess("Dentist 3pm"))
+        assertEquals("📅", EventEmoji.guess("Meeting"))
+    }
+}

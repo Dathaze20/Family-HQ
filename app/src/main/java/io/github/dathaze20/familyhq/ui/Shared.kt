@@ -108,8 +108,8 @@ fun Tile(
 
 /** "🎄 Christmas is tomorrow". Shows by itself in the days before a holiday. */
 @Composable
-fun HolidayBanner(today: LocalDate, modifier: Modifier = Modifier) {
-    val banner = remember(today) { Seasons.look(today).banner } ?: return
+fun HolidayBanner(today: LocalDate, modifier: Modifier = Modifier, events: List<io.github.dathaze20.familyhq.data.FamilyEvent> = emptyList()) {
+    val banner = remember(today, events) { Seasons.look(today, events).banner } ?: return
     FitText(
         banner,
         MaterialTheme.typography.labelLarge,

@@ -147,9 +147,46 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val strokes: StateFlow<List<Stroke>> = perFamily(emptyList()) { r, f -> r.strokes(f) }
     val drawings: StateFlow<List<io.github.dathaze20.familyhq.data.Drawing>> = perFamily(emptyList()) { r, f -> r.drawings(f) }
 
-    /** False on weekends, closing holidays and any "Day off" on the calendar, like winter break. */
-    val schoolDay: StateFlow<Boolean> = combine(_today, events) { d, e ->
-        io.github.dathaze20.familyhq.data.SchoolDays.isSchoolDay(LocalDate.parse(d), e)
+    // ---------- the phone's own calendar ----------
+
+    private val _phoneEvents = MutableStateFlow<List<FamilyEvent>>(emptyList())
+
+    /** Events from the calendars a parent picked on this phone (Samsung, Google...). */
+    val phoneEvents: StateFlow<List<FamilyEvent>> = _phoneEvents.asStateFlow()
+
+    private val _phoneCalendarIds = MutableStateFlow(
+        app.getSharedPreferences("familyhq", android.content.Context.MODE_PRIVATE)
+            .getStringSet("phone_calendars", emptySet())!!.mapNotNull { it.toLongOrNull() }.toSet(),
+    )
+    val phoneCalendarIds: StateFlow<Set<Long>> = _phoneCalendarIds.asStateFlow()
+
+    private var phoneMonth: LocalDate = LocalDate.now().withDayOfMonth(1)
+
+    fun setPhoneCalendars(ids: Set<Long>) {
+        _phoneCalendarIds.value = ids
+        getApplication<Application>().getSharedPreferences("familyhq", android.content.Context.MODE_PRIVATE)
+            .edit().putStringSet("phone_calendars", ids.map { it.toString() }.toSet()).apply()
+        loadPhoneEvents(phoneMonth)
+    }
+
+    /** Loads a little around [month] so the days spilling in from next to it show too. */
+    fun loadPhoneEvents(month: LocalDate = phoneMonth) {
+        phoneMonth = month.withDayOfMonth(1)
+        val ids = _phoneCalendarIds.value
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            _phoneEvents.value = withContext(Dispatchers.IO) {
+                PhoneCalendar.events(ctx, ids, phoneMonth.minusMonths(1), phoneMonth.plusMonths(2))
+            }
+        }
+    }
+
+    /** False on weekends, closing holidays, any "Day off" on the calendar (like winter break), and
+     *  "no school" days on the phone's own calendar. */
+    val schoolDay: StateFlow<Boolean> = combine(_today, events, _phoneEvents) { d, e, p ->
+        val noSchool = p.filter { io.github.dathaze20.familyhq.data.EventEmoji.guess(it.title) == "🎉" }
+            .map { it.copy(kind = EventKind.DAY_OFF) }
+        io.github.dathaze20.familyhq.data.SchoolDays.isSchoolDay(LocalDate.parse(d), e + noSchool)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
     // ---------- weather ----------

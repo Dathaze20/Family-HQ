@@ -143,7 +143,8 @@ object Routines {
     }
 }
 
-enum class EventKind { APPOINTMENT, SCHOOL, DAY_OFF, FAMILY, HOLIDAY }
+/** BIRTHDAY repeats every year. PHONE comes from the phone's own calendar app (read-only here). */
+enum class EventKind { APPOINTMENT, SCHOOL, DAY_OFF, FAMILY, HOLIDAY, BIRTHDAY, PHONE }
 
 data class FamilyEvent(
     val id: String,

@@ -310,7 +310,7 @@ fun KidHomeScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     header()
-                    DayBanner(day, offReason, Modifier.align(Alignment.CenterHorizontally))
+                    DayBanner(day, offReason, Modifier.align(Alignment.CenterHorizontally), events)
                     wallet(Modifier)
                     nowCard()
                 }
@@ -319,7 +319,7 @@ fun KidHomeScreen(
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 header()
-                if (tall || offReason != null) DayBanner(day, offReason, Modifier.align(Alignment.CenterHorizontally))
+                if (tall || offReason != null) DayBanner(day, offReason, Modifier.align(Alignment.CenterHorizontally), events)
                 wallet(Modifier)
                 nowCard()
                 grid(Modifier.weight(1f), 3)
@@ -839,9 +839,9 @@ fun ListenButton(task: Task, color: Color, speaker: Speaker, haptics: Haptics, s
 
 /** Today's banner: "No school: Winter break 🎉" on days off, otherwise the next holiday countdown. */
 @Composable
-private fun DayBanner(day: LocalDate, offReason: String?, modifier: Modifier) {
+private fun DayBanner(day: LocalDate, offReason: String?, modifier: Modifier, events: List<FamilyEvent> = emptyList()) {
     if (offReason == null) {
-        HolidayBanner(day, modifier)
+        HolidayBanner(day, modifier, events)
         return
     }
     FitText(

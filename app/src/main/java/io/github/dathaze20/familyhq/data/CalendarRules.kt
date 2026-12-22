@@ -63,10 +63,24 @@ object Holidays {
 
 object Calendar {
 
-    /** Family events plus holidays for this year and next, sorted by date. */
-    fun merged(events: List<FamilyEvent>, today: LocalDate): List<FamilyEvent> =
-        (events + Holidays.forYear(today.year) + Holidays.forYear(today.year + 1))
+    /**
+     * Family events plus holidays for this year and next, sorted by date. Birthdays repeat: one
+     * saved on any year shows every year on the same day.
+     */
+    fun merged(events: List<FamilyEvent>, today: LocalDate): List<FamilyEvent> {
+        val (birthdays, rest) = events.partition { it.kind == EventKind.BIRTHDAY }
+        val yearly = birthdays.flatMap { b ->
+            val d = runCatching { LocalDate.parse(b.date) }.getOrNull() ?: return@flatMap emptyList()
+            listOf(today.year - 1, today.year, today.year + 1).mapNotNull { y ->
+                runCatching { d.withYear(y) }.getOrNull()?.let { b.copy(id = b.id + "@" + y, date = it.toString(), until = "") }
+            }
+        }
+        return (rest + yearly + Holidays.forYear(today.year) + Holidays.forYear(today.year + 1))
             .sortedWith(compareBy({ it.date }, { it.kind != EventKind.HOLIDAY }, { it.time }))
+    }
+
+    /** The saved id behind a repeated birthday ("abc@2027" is "abc"). */
+    fun baseId(id: String): String = id.substringBefore('@')
 
     /** Still coming or still going on (a break that started last week counts until it ends). */
     fun upcoming(all: List<FamilyEvent>, today: LocalDate, count: Int): List<FamilyEvent> =
@@ -201,9 +215,12 @@ object Seasons {
         else -> Season.FALL
     }
 
-    /** A holiday within the next few days gets a banner; the day itself gets "Happy ...". */
-    fun look(today: LocalDate): Look {
-        val soon = (Holidays.forYear(today.year) + Holidays.forYear(today.year + 1))
+    /** A holiday or birthday within the next few days gets a banner; birthdays first. */
+    fun look(today: LocalDate, family: List<FamilyEvent> = emptyList()): Look {
+        val birthdays = Calendar.merged(family.filter { it.kind == EventKind.BIRTHDAY }, today)
+            .filter { it.kind == EventKind.BIRTHDAY }
+        val soon = (birthdays + Holidays.forYear(today.year) + Holidays.forYear(today.year + 1))
+            .sortedWith(compareBy({ it.date }, { it.kind != EventKind.BIRTHDAY }))
             .firstOrNull {
                 val d = LocalDate.parse(it.date)
                 !d.isBefore(today) && ChronoUnit.DAYS.between(today, d) <= 3
@@ -211,7 +228,7 @@ object Seasons {
         val banner = soon?.let {
             val days = ChronoUnit.DAYS.between(today, LocalDate.parse(it.date))
             when (days) {
-                0L -> "${it.emoji} It's ${it.title}!"
+                0L -> if (it.kind == EventKind.BIRTHDAY) "${it.emoji} Happy ${it.title}!" else "${it.emoji} It's ${it.title}!"
                 1L -> "${it.emoji} ${it.title} is tomorrow"
                 else -> "${it.emoji} ${it.title} in $days days"
             }
@@ -252,4 +269,32 @@ object Kitchen {
         Triple("🍚", "Rice", "pantry"),
         Triple("🍪", "Snacks", "pantry"),
     )
+}
+
+/** Picks a picture for an event from its words, for events that come from the phone's calendar. */
+object EventEmoji {
+    private val rules = listOf(
+        listOf("birthday", "bday", "cumpleaños") to "🎂",
+        listOf("dentist", "teeth") to "🦷",
+        listOf("doctor", "checkup", "pediatric", "clinic", "appointment", "appt") to "🩺",
+        listOf("pajama", "pj day") to "🛌",
+        listOf("picture day", "photo day") to "📸",
+        listOf("field trip", "trip") to "🚌",
+        listOf("no school", "day off", "closed", "recess", "break", "vacation") to "🎉",
+        listOf("half day", "early dismissal", "early release") to "⏰",
+        listOf("parent", "conference", "pta", "teacher") to "🧑‍🏫",
+        listOf("school", "class", "test", "exam", "homework", "project") to "🏫",
+        listOf("game", "practice", "soccer", "basketball", "baseball", "football") to "⚽",
+        listOf("party", "celebration") to "🥳",
+        listOf("church", "mass") to "⛪",
+        listOf("work", "shift") to "💼",
+        listOf("haircut", "barber") to "💈",
+        listOf("movie") to "🎬",
+        listOf("dinner", "lunch", "breakfast") to "🍽️",
+    )
+
+    fun guess(title: String): String {
+        val t = title.lowercase()
+        return rules.firstOrNull { (words, _) -> words.any { it in t } }?.second ?: "📅"
+    }
 }

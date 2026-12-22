@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Parents record their own voice for a step. Asked only when a parent taps Record. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Shows the parent's own phone calendar inside Family HQ. Read-only; asked only when a parent turns it on. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
 
     <!-- Text-to-speech: lets the app find the phone's speech engine on Android 11+. -->
     <queries>
