@@ -70,6 +70,7 @@ fun PickerScreen(
     BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp)) {
         val wide = maxWidth > maxHeight
         val short = maxHeight < 600.dp
+        val roomsWidth = minOf(150.dp, maxWidth * 0.2f)
         // Circles size themselves: up to 104dp, smaller on narrow or short screens.
         val perRow = if (wide) ordered.size.coerceAtLeast(1) else 2
         val circle = minOf(
@@ -126,7 +127,7 @@ fun PickerScreen(
             }
             if (wide) {
                 Spacer(Modifier.width(14.dp))
-                rooms(Modifier.width(minOf(150.dp, maxWidth * 0.2f)).fillMaxHeight().padding(vertical = 4.dp), true)
+                rooms(Modifier.width(roomsWidth).fillMaxHeight().padding(vertical = 4.dp), true)
             }
         }
     }

@@ -269,6 +269,7 @@ fun KidHomeScreen(
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 6.dp)) {
+        val tall = maxHeight > 560.dp
         if (maxWidth > maxHeight) {
             // Landscape or a tablet: info on the left, rooms on the right.
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -283,7 +284,7 @@ fun KidHomeScreen(
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 header()
-                if (maxHeight > 560.dp) HolidayBanner(day, Modifier.align(Alignment.CenterHorizontally))
+                if (tall) HolidayBanner(day, Modifier.align(Alignment.CenterHorizontally))
                 wallet(Modifier)
                 nowCard()
                 grid(Modifier.weight(1f), 3)
