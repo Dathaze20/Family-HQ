@@ -182,3 +182,47 @@ fun ProgressBar(progress: Float, color: Color, modifier: Modifier = Modifier) {
         Box(Modifier.fillMaxWidth(p).fillMaxHeight().clip(RoundedCornerShape(50)).background(color))
     }
 }
+
+/** Every routine has its own color, used on its chip, tiles and progress. */
+fun routineColor(r: String): Color = when (r) {
+    io.github.dathaze20.familyhq.data.Routines.MORNING -> HQ.Gold
+    io.github.dathaze20.familyhq.data.Routines.AFTERNOON -> HQ.Cyan
+    io.github.dathaze20.familyhq.data.Routines.JOBS -> HQ.Green
+    io.github.dathaze20.familyhq.data.Routines.READY -> HQ.Violet
+    else -> HQ.Pink
+}
+
+/**
+ * The routine picker: big emoji on top, a short name under it, each in its own color. Five fit
+ * across any phone without names getting cut to "Afterno…".
+ */
+@Composable
+fun RoutineChips(selected: String, haptics: Haptics, modifier: Modifier = Modifier, onPick: (String) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = modifier.fillMaxWidth()) {
+        io.github.dathaze20.familyhq.data.Routines.all.forEach { r ->
+            val on = r == selected
+            val c = routineColor(r)
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(if (on) c.copy(alpha = 0.9f) else c.copy(alpha = 0.12f))
+                    .border(1.dp, c.copy(alpha = if (on) 1f else 0.45f), RoundedCornerShape(16.dp))
+                    .clickable { haptics.tick(); onPick(r) }
+                    .padding(vertical = 6.dp, horizontal = 2.dp),
+            ) {
+                Text(io.github.dathaze20.familyhq.data.Routines.emoji(r), fontSize = 20.sp)
+                FitText(
+                    when (r) {
+                        io.github.dathaze20.familyhq.data.Routines.READY -> "Ready"
+                        else -> io.github.dathaze20.familyhq.data.Routines.shortLabel(r)
+                    },
+                    MaterialTheme.typography.labelMedium,
+                    color = if (on) HQ.Ground else HQ.TextPrimary,
+                    minScale = 0.5f,
+                )
+            }
+        }
+    }
+}

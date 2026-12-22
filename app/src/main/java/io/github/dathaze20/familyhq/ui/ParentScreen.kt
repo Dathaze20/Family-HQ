@@ -108,15 +108,15 @@ import io.github.dathaze20.familyhq.data.Routines
 import io.github.dathaze20.familyhq.data.Task
 import kotlinx.coroutines.launch
 
-private data class Section(val label: String, val icon: ImageVector)
+private data class Section(val label: String, val icon: ImageVector, val color: androidx.compose.ui.graphics.Color)
 
 private val sections = listOf(
-    Section("Today", Icons.Filled.Dashboard),
-    Section("Approve", Icons.Filled.TaskAlt),
-    Section("Wallets", Icons.Filled.AccountBalanceWallet),
-    Section("Routine", Icons.Filled.WbSunny),
-    Section("Rewards", Icons.Filled.CardGiftcard),
-    Section("Family", Icons.Filled.Groups),
+    Section("Today", Icons.Filled.Dashboard, HQ.Cyan),
+    Section("Approve", Icons.Filled.TaskAlt, HQ.Green),
+    Section("Wallets", Icons.Filled.AccountBalanceWallet, HQ.Gold),
+    Section("Routine", Icons.Filled.WbSunny, HQ.Orange),
+    Section("Rewards", Icons.Filled.CardGiftcard, HQ.Pink),
+    Section("Family", Icons.Filled.Groups, HQ.Violet),
 )
 
 /** Parent controls: a menu at the top left, like the other apps, and one section on screen. */
@@ -158,7 +158,7 @@ fun ParentScreen(
                 sections.forEachIndexed { i, sec ->
                     NavigationDrawerItem(
                         label = { Text(sec.label) },
-                        icon = { Icon(sec.icon, contentDescription = null) },
+                        icon = { Icon(sec.icon, contentDescription = null, tint = sec.color) },
                         badge = {
                             if (i == 1 && pending.isNotEmpty()) {
                                 Text("${pending.size}", color = HQ.Gold, fontWeight = FontWeight.Bold)
@@ -177,14 +177,15 @@ fun ParentScreen(
                 Text("FAMILY ROOMS", style = MaterialTheme.typography.labelSmall, color = HQ.TextSecondary, modifier = Modifier.padding(horizontal = 28.dp, vertical = 6.dp))
                 val here = Screen.Parent(me.id)
                 listOf(
-                    Triple("Calendar", Icons.Filled.CalendarMonth, Screen.Calendar(here, parent = true)),
-                    Triple("Kitchen & groceries", Icons.Filled.Kitchen, Screen.Kitchen(here, parent = true)),
-                    Triple("Drawing board", Icons.Filled.Brush, Screen.Draw(here, parent = true)),
-                    Triple("Weather", Icons.Filled.Cloud, Screen.Weather(here)),
-                ).forEach { (label, icon, target) ->
+                    Triple("Calendar", Icons.Filled.CalendarMonth, Screen.Calendar(here, parent = true)) to HQ.Violet,
+                    Triple("Kitchen & groceries", Icons.Filled.Kitchen, Screen.Kitchen(here, parent = true)) to HQ.Orange,
+                    Triple("Drawing board", Icons.Filled.Brush, Screen.Draw(here, parent = true)) to HQ.Pink,
+                    Triple("Weather", Icons.Filled.Cloud, Screen.Weather(here)) to HQ.Cyan,
+                ).forEach { (t, tint) ->
+                    val (label, icon, target) = t
                     NavigationDrawerItem(
                         label = { Text(label) },
-                        icon = { Icon(icon, contentDescription = null) },
+                        icon = { Icon(icon, contentDescription = null, tint = tint) },
                         selected = false,
                         onClick = { haptics.tick(); vm.go(target) },
                         modifier = Modifier.padding(horizontal = 12.dp),
@@ -275,22 +276,7 @@ private fun TodayTab(vm: AppViewModel, kids: List<Member>, tasks: List<Task>, le
     val events by vm.events.collectAsState()
     var routine by rememberSaveable { mutableStateOf(Routine.nowRoutine(java.time.LocalTime.now().hour, 1, schoolDay)) }
     Column(Modifier.fillMaxSize()) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-            Routines.all.forEach { r ->
-                FitText(
-                    Routines.emoji(r) + " " + Routines.shortLabel(r),
-                    MaterialTheme.typography.labelLarge,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    color = if (r == routine) HQ.Ground else HQ.TextPrimary,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(50))
-                        .background(if (r == routine) HQ.Violet else HQ.Surface)
-                        .clickable { haptics.tick(); routine = r }
-                        .padding(vertical = 10.dp),
-                )
-            }
-        }
+        RoutineChips(routine, haptics, Modifier.padding(horizontal = 12.dp)) { routine = it }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp)) {
             Column(Modifier.weight(1f)) {
                 val reason = if (schoolDay) null else io.github.dathaze20.familyhq.data.SchoolDays.reasonOff(java.time.LocalDate.parse(today), events)
@@ -332,7 +318,7 @@ private fun TodayTab(vm: AppViewModel, kids: List<Member>, tasks: List<Task>, le
                         }
                     }
                     Spacer(Modifier.height(6.dp))
-                    ProgressBar(if (mine.isEmpty()) 0f else count.toFloat() / mine.size, color, Modifier.fillMaxWidth().height(8.dp))
+                    ProgressBar(if (mine.isEmpty()) 0f else count.toFloat() / mine.size, routineColor(routine), Modifier.fillMaxWidth().height(8.dp))
                     Spacer(Modifier.height(8.dp))
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(mine, key = { it.id }) { t ->
@@ -687,24 +673,7 @@ private fun RoutineTab(vm: AppViewModel, kids: List<Member>, tasks: List<Task>, 
         }
     }
     Column(Modifier.fillMaxSize()) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-            Routines.all.forEach { r ->
-                Text(
-                    Routines.emoji(r) + " " + Routines.shortLabel(r),
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    color = if (r == routine) HQ.Ground else HQ.TextPrimary,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(50))
-                        .background(if (r == routine) HQ.Violet else HQ.Surface)
-                        .clickable { haptics.tick(); routine = r }
-                        .padding(vertical = 10.dp),
-                )
-            }
-        }
+        RoutineChips(routine, haptics, Modifier.padding(horizontal = 12.dp)) { routine = it }
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Text(

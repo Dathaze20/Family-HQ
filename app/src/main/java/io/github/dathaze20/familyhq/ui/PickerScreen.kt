@@ -33,6 +33,10 @@ import io.github.dathaze20.familyhq.data.Member
 import io.github.dathaze20.familyhq.data.Pin
 import io.github.dathaze20.familyhq.data.Role
 import java.time.LocalDate
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -116,20 +120,32 @@ fun PickerScreen(
                 }
                 Spacer(Modifier.height(4.dp))
                 FitText(greeting() + ". Who's here?", MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center, maxLines = 2)
-                Spacer(Modifier.weight(0.4f))
-                FlowRow(
-                    // Big families: the circles scroll instead of pushing the rooms off screen.
-                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally),
-                    verticalArrangement = Arrangement.spacedBy(if (short) 8.dp else 20.dp),
-                ) {
-                    ordered.forEach { m -> ProfileCircle(m, circle, haptics) { pick(m) } }
+                // Everyone always fits on one screen: the circles shrink to fit the space instead
+                // of scrolling or hiding behind the edge.
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    val n = ordered.size.coerceAtLeast(1)
+                    val cols = if (wide) n else minOf(n, if (n > 4) 3 else 2)
+                    val rows = (n + cols - 1) / cols
+                    val labelRoom = 56.dp
+                    val gap = if (short) 10.dp else 18.dp
+                    val fit = minOf(
+                        116.dp,
+                        (maxWidth - gap * (cols - 1)) / cols - 16.dp,
+                        (maxHeight - gap * (rows - 1)) / rows - labelRoom,
+                    ).coerceAtLeast(44.dp)
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically),
+                        maxItemsInEachRow = cols,
+                    ) {
+                        ordered.forEach { m -> ProfileCircle(m, fit, haptics) { pick(m) } }
+                    }
                 }
                 if (members.none { it.role == Role.KID }) {
                     Spacer(Modifier.height(16.dp))
                     FitText("Tap your circle, then Menu → Family to add the kids.", MaterialTheme.typography.bodyMedium, color = HQ.TextSecondary, textAlign = TextAlign.Center, maxLines = 2)
                 }
-                Spacer(Modifier.weight(0.6f))
                 if (!wide) {
                     rooms(Modifier.fillMaxWidth().height(if (short) 70.dp else 92.dp), false)
                     Spacer(Modifier.height(6.dp))
@@ -204,9 +220,21 @@ private fun ProfileCircle(m: Member, size: Dp, haptics: Haptics, onClick: () -> 
                 onClick()
             },
     ) {
-        Avatar(m.name, m.avatar, HQ.profileColor(m.colorIndex), size = size, ring = if (size < 80.dp) 3.dp else 4.dp)
-        Spacer(Modifier.height(6.dp))
-        FitText(m.name, MaterialTheme.typography.titleMedium)
+        val c = HQ.profileColor(m.colorIndex)
+        // A soft glow in each person's own color behind their circle.
+        Box(
+            Modifier
+                .size(size + 12.dp)
+                .background(androidx.compose.ui.graphics.Brush.radialGradient(listOf(c.copy(alpha = 0.45f), androidx.compose.ui.graphics.Color.Transparent))),
+            contentAlignment = Alignment.Center,
+        ) {
+            Avatar(m.name, m.avatar, c, size = size, ring = if (size < 80.dp) 3.dp else 4.dp)
+            if (m.role == Role.PARENT) {
+                Text("🔒", fontSize = (size.value * 0.18f).coerceAtLeast(12f).sp, modifier = Modifier.align(Alignment.BottomEnd))
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        FitText(m.name, MaterialTheme.typography.titleMedium, color = c)
         if (m.role == Role.PARENT) {
             FitText("Parent", MaterialTheme.typography.labelSmall, color = HQ.TextSecondary)
         }
