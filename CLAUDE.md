@@ -44,9 +44,10 @@ coming up); in-app updater with a button on the profile screen and in the parent
 
 Still to do:
 1. Home screen widget.
-2. Backup and export (ledger as CSV).
-3. Optional Gemini pre-check of proof photos.
-4. AR, later.
+2. Full backup and restore (the money history CSV export is done).
+3. Recurring calendar events; editing rewards in place.
+4. Optional Gemini pre-check of proof photos.
+5. AR, later.
 
 ## Conventions
 
@@ -54,7 +55,11 @@ Still to do:
   his phone. Keep the build green and read failures from the run's annotations.
 - Pure logic lives in `data/` with unit tests in `app/src/test`. Keep Firebase out of those files.
 - `firestore.rules` must be updated alongside any new collection, and the owner pastes it into
-  the Firebase console.
+  the Firebase console. `rules-test/rules.test.js` runs the rules in the Firestore emulator on every
+  change (Security rules workflow): add a test for any new money or access rule.
+- Money rules: payments use id `pay_<completionId>` and must match an approved check-off in the same
+  write; approved check-offs are final; profiles are archived, never deleted; spends can't exceed
+  the balance in the app.
 - No family members' names, ages or personal details in code, docs or commit messages.
 - Releases: raise `version.txt` (X.Y.Z, minor and patch under 100) and push to main. `release.yml`
   builds, signs and publishes `vX.Y.Z` and creates the tag itself (a pushed tag also works). `release.yml` signs with the private
