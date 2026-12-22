@@ -79,6 +79,20 @@ object Calendar {
             .sortedWith(compareBy({ it.date }, { it.kind != EventKind.HOLIDAY }, { it.time }))
     }
 
+    /**
+     * Drops phone-calendar events that repeat a holiday Family HQ already shows ("Christmas Day"
+     * from a phone's holiday calendar next to our Christmas), so a day doesn't show it twice.
+     */
+    fun withoutDuplicates(all: List<FamilyEvent>): List<FamilyEvent> {
+        val ours = all.filter { it.kind != EventKind.PHONE }
+        return all.filter { e ->
+            e.kind != EventKind.PHONE || ours.none { o ->
+                o.date == e.date && (o.title.lowercase().let { it in e.title.lowercase() || e.title.lowercase() in it } ||
+                    io.github.dathaze20.familyhq.data.EventEmoji.guess(e.title).let { it != "📌" && it == o.emoji })
+            }
+        }
+    }
+
     /** The saved id behind a repeated birthday ("abc@2027" is "abc"). */
     fun baseId(id: String): String = id.substringBefore('@')
 
@@ -275,6 +289,17 @@ object Kitchen {
 object EventEmoji {
     private val rules = listOf(
         listOf("birthday", "bday", "cumpleaños") to "🎂",
+        listOf("christmas") to "🎄",
+        listOf("new year") to "🥳",
+        listOf("thanksgiving") to "🦃",
+        listOf("halloween") to "🎃",
+        listOf("valentine") to "❤️",
+        listOf("easter") to "🐣",
+        listOf("hanukkah", "chanukah") to "🕎",
+        listOf("kwanzaa") to "🕯️",
+        listOf("mother's day", "mothers day") to "💐",
+        listOf("father's day", "fathers day") to "👔",
+        listOf("independence", "4th of july", "fourth of july") to "🎇",
         listOf("dentist", "teeth") to "🦷",
         listOf("doctor", "checkup", "pediatric", "clinic", "appointment", "appt") to "🩺",
         listOf("pajama", "pj day") to "🛌",
@@ -295,6 +320,6 @@ object EventEmoji {
 
     fun guess(title: String): String {
         val t = title.lowercase()
-        return rules.firstOrNull { (words, _) -> words.any { it in t } }?.second ?: "📅"
+        return rules.firstOrNull { (words, _) -> words.any { it in t } }?.second ?: "📌"
     }
 }

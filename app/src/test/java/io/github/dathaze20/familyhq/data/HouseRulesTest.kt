@@ -232,6 +232,6 @@ class BirthdayTest {
         assertEquals("🛌", EventEmoji.guess("Pajama Day"))
         assertEquals("🎉", EventEmoji.guess("No School - Winter Recess"))
         assertEquals("🦷", EventEmoji.guess("Dentist 3pm"))
-        assertEquals("📅", EventEmoji.guess("Meeting"))
+        assertEquals("📌", EventEmoji.guess("Meeting"))
     }
 }

@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -114,11 +116,11 @@ fun CalendarScreen(vm: AppViewModel, events: List<FamilyEvent>, today: String, b
     val day = LocalDate.parse(today)
     val phone by vm.phoneEvents.collectAsState()
     var month by remember { mutableStateOf(day.withDayOfMonth(1)) }
-    var openDay by remember { mutableStateOf<LocalDate?>(null) }
+    var selected by remember { mutableStateOf(day) }
     var adding by remember { mutableStateOf<LocalDate?>(null) }
     var removing by remember { mutableStateOf<FamilyEvent?>(null) }
     var phoneSetup by remember { mutableStateOf(false) }
-    val all = remember(events, phone, today) { Calendar.merged(events + phone, day) }
+    val all = remember(events, phone, today) { Calendar.withoutDuplicates(Calendar.merged(events + phone, day)) }
     LaunchedEffect(month) { vm.loadPhoneEvents(month) }
 
     fun go(by: Long) {
@@ -156,53 +158,60 @@ fun CalendarScreen(vm: AppViewModel, events: List<FamilyEvent>, today: String, b
                 )
             }
         }
-        // The month: fills all the room there is. Swipe to change months.
-        AnimatedContent(
-            targetState = month,
-            transitionSpec = {
-                val forward = targetState > initialState
-                (slideInHorizontally { if (forward) it else -it } + fadeIn()) togetherWith
-                    (slideOutHorizontally { if (forward) -it else it } + fadeOut())
-            },
-            label = "month",
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .pointerInput(Unit) {
-                    var dx = 0f
-                    detectHorizontalDragGestures(
-                        onDragStart = { dx = 0f },
-                        onHorizontalDrag = { _, amount -> dx += amount },
-                        onDragEnd = { if (dx < -120) go(1) else if (dx > 120) go(-1) },
-                    )
-                },
-        ) { m ->
-            val weeks = Calendar.monthGrid(m)
-            Column(Modifier.fillMaxSize().padding(bottom = 8.dp)) {
-                weeks.forEach { week ->
-                    Row(Modifier.weight(1f).fillMaxWidth()) {
-                        week.forEach { d ->
-                            Box(Modifier.weight(1f).fillMaxHeight().padding(2.dp)) {
-                                if (d != null) DayCell(d, Calendar.on(all, d), d == day, haptics) { openDay = d }
+        // The month as square days, like a wall calendar. Swipe to change months.
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val rows = Calendar.monthGrid(month).size
+            val cell = minOf(maxWidth / 7, (maxHeight * 0.66f) / rows)
+            Column(Modifier.fillMaxSize()) {
+                AnimatedContent(
+                    targetState = month,
+                    transitionSpec = {
+                        val forward = targetState > initialState
+                        (slideInHorizontally { if (forward) it else -it } + fadeIn()) togetherWith
+                            (slideOutHorizontally { if (forward) -it else it } + fadeOut())
+                    },
+                    label = "month",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pointerInput(Unit) {
+                            var dx = 0f
+                            detectHorizontalDragGestures(
+                                onDragStart = { dx = 0f },
+                                onHorizontalDrag = { _, amount -> dx += amount },
+                                onDragEnd = { if (dx < -120) go(1) else if (dx > 120) go(-1) },
+                            )
+                        },
+                ) { m ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                        Calendar.monthGrid(m).forEach { week ->
+                            Row {
+                                week.forEach { d ->
+                                    Box(Modifier.size(cell).padding(2.dp)) {
+                                        if (d != null) {
+                                            DayCell(d, Calendar.on(all, d), d == day, d == selected, haptics) { selected = d }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
+                Spacer(Modifier.height(8.dp))
+                // The picked day (today to start), right under the month: see it without a tap.
+                DayPanel(
+                    d = selected,
+                    today = day,
+                    items = Calendar.on(all, selected),
+                    parent = parent,
+                    haptics = haptics,
+                    onAdd = { adding = selected },
+                    onRemove = { removing = it },
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                )
             }
         }
     }
 
-    openDay?.let { d ->
-        DayCard(
-            d = d,
-            today = day,
-            items = Calendar.on(all, d),
-            parent = parent,
-            haptics = haptics,
-            onAdd = { openDay = null; adding = d },
-            onRemove = { removing = it },
-        ) { openDay = null }
-    }
     adding?.let { start ->
         EventDialog(start, haptics, onDismiss = { adding = null }) { title, date, time, emoji, kind, until ->
             vm.addEvent(title, date, time, emoji, kind, until)
@@ -215,7 +224,7 @@ fun CalendarScreen(vm: AppViewModel, events: List<FamilyEvent>, today: String, b
             onDismissRequest = { removing = null },
             title = { Text("Remove \"${e.title}\"?") },
             text = { if (e.kind == EventKind.BIRTHDAY) Text("It comes off every year.") },
-            confirmButton = { TextButton(onClick = { vm.deleteEvent(Calendar.baseId(e.id)); removing = null; openDay = null }) { Text("Remove", color = HQ.Red) } },
+            confirmButton = { TextButton(onClick = { vm.deleteEvent(Calendar.baseId(e.id)); removing = null }) { Text("Remove", color = HQ.Red) } },
             dismissButton = { TextButton(onClick = { removing = null }) { Text("Keep") } },
         )
     }
@@ -223,49 +232,63 @@ fun CalendarScreen(vm: AppViewModel, events: List<FamilyEvent>, today: String, b
 }
 
 @Composable
-private fun DayCell(d: LocalDate, items: List<FamilyEvent>, isToday: Boolean, haptics: Haptics, onOpen: () -> Unit) {
+private fun DayCell(d: LocalDate, items: List<FamilyEvent>, isToday: Boolean, isSelected: Boolean, haptics: Haptics, onOpen: () -> Unit) {
     val main = items.firstOrNull()
     val tint = main?.let { kindColor(it.kind) }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .fillMaxSize()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(
                 when {
+                    isSelected -> HQ.Violet.copy(alpha = 0.35f)
                     isToday -> HQ.Cyan.copy(alpha = 0.22f)
-                    tint != null -> tint.copy(alpha = 0.16f)
-                    else -> HQ.Surface.copy(alpha = 0.5f)
+                    tint != null -> tint.copy(alpha = 0.18f)
+                    else -> HQ.Surface.copy(alpha = 0.55f)
                 },
             )
-            .border(if (isToday) 2.dp else if (tint != null) 1.dp else 0.dp, if (isToday) HQ.Cyan else tint?.copy(alpha = 0.6f) ?: Color.Transparent, RoundedCornerShape(12.dp))
+            .border(
+                if (isSelected || isToday) 2.dp else if (tint != null) 1.dp else 0.dp,
+                when {
+                    isSelected -> HQ.Violet
+                    isToday -> HQ.Cyan
+                    else -> tint?.copy(alpha = 0.7f) ?: Color.Transparent
+                },
+                RoundedCornerShape(10.dp),
+            )
             .clickable { haptics.tick(); onOpen() }
-            .padding(top = 3.dp),
+            .padding(horizontal = 2.dp, vertical = 2.dp),
     ) {
-        Text(
-            "${d.dayOfMonth}",
-            fontWeight = if (isToday) FontWeight.Black else FontWeight.Bold,
-            color = if (isToday) HQ.Cyan else HQ.TextPrimary,
-            style = MaterialTheme.typography.labelLarge,
-        )
-        // Each day's pictures, as big as the cell allows.
-        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            val size = (minOf(maxWidth.value, maxHeight.value) * 0.62f).coerceIn(12f, 30f)
-            when (items.size) {
-                0 -> Unit
-                1 -> Text(items[0].emoji, fontSize = size.sp)
-                else -> Row(horizontalArrangement = Arrangement.Center) {
-                    items.take(2).forEach { Text(it.emoji, fontSize = (size * 0.7f).sp) }
-                    if (items.size > 2) Text("+", fontSize = (size * 0.5f).sp, color = HQ.TextSecondary)
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+            val unit = maxWidth.value
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxSize()) {
+                Text(
+                    "${d.dayOfMonth}",
+                    fontWeight = if (isToday) FontWeight.Black else FontWeight.Bold,
+                    color = if (isToday) HQ.Cyan else HQ.TextPrimary,
+                    fontSize = (unit * 0.24f).coerceIn(11f, 18f).sp,
+                    lineHeight = (unit * 0.28f).coerceIn(12f, 20f).sp,
+                )
+                if (main != null) {
+                    // One big picture you can read at a glance, and a dot per extra event.
+                    Text(main.emoji, fontSize = (unit * 0.38f).coerceIn(14f, 30f).sp, lineHeight = (unit * 0.44f).coerceIn(16f, 34f).sp)
+                    if (items.size > 1) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            items.drop(1).take(3).forEach { e ->
+                                Box(Modifier.size(5.dp).clip(androidx.compose.foundation.shape.CircleShape).background(kindColor(e.kind)))
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 }
 
-/** The pop-up card for a day: everything on it, big and clear. */
+/** The day under the month: everything on it, big and clear, with Add for parents. */
 @Composable
-private fun DayCard(
+private fun DayPanel(
     d: LocalDate,
     today: LocalDate,
     items: List<FamilyEvent>,
@@ -273,60 +296,57 @@ private fun DayCard(
     haptics: Haptics,
     onAdd: () -> Unit,
     onRemove: (FamilyEvent) -> Unit,
-    onDismiss: () -> Unit,
+    modifier: Modifier,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Column {
-                FitText(
-                    d.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.US) + ", " + d.month.getDisplayName(TextStyle.FULL, Locale.US) + " " + d.dayOfMonth,
-                    MaterialTheme.typography.titleLarge,
-                )
+    Column(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp)) {
+            Column(Modifier.weight(1f)) {
                 val label = Calendar.whenLabel(d.toString(), today)
-                if (label != "Past") FitText(label, MaterialTheme.typography.labelLarge, color = HQ.Cyan)
+                FitText(
+                    (if (label == "Today" || label == "Tomorrow") "$label · " else "") +
+                        d.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.US) + ", " + d.month.getDisplayName(TextStyle.SHORT, Locale.US) + " " + d.dayOfMonth,
+                    MaterialTheme.typography.titleMedium,
+                    color = if (d == today) HQ.Cyan else HQ.TextPrimary,
+                )
             }
-        },
-        text = {
-            if (items.isEmpty()) {
-                Text("Nothing on this day.", color = HQ.TextSecondary)
-            } else {
-                LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(items, key = { it.id }) { e ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(kindColor(e.kind).copy(alpha = 0.15f))
-                                .border(1.dp, kindColor(e.kind).copy(alpha = 0.6f), RoundedCornerShape(18.dp))
-                                .padding(12.dp),
-                        ) {
-                            Text(e.emoji, fontSize = 34.sp)
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(e.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text(
-                                    listOf(
-                                        e.time,
-                                        if (e.until.isNotEmpty()) "until " + LocalDate.parse(e.until).let { it.month.getDisplayName(TextStyle.SHORT, Locale.US) + " " + it.dayOfMonth } else "",
-                                        kindLabel(e.kind),
-                                    ).filter { it.isNotBlank() }.joinToString(" · "),
-                                    color = kindColor(e.kind),
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                            }
-                            if (parent && e.kind != EventKind.HOLIDAY && e.kind != EventKind.PHONE) {
-                                IconButton(onClick = { haptics.tick(); onRemove(e) }) { Icon(Icons.Filled.Delete, contentDescription = "Remove", tint = HQ.TextSecondary) }
-                            }
+            if (parent) TextButton(onClick = { haptics.tap(); onAdd() }) { Text("+ Add") }
+        }
+        if (items.isEmpty()) {
+            Text("Nothing on this day.", color = HQ.TextSecondary, modifier = Modifier.padding(4.dp))
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(items, key = { it.id }) { e ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(kindColor(e.kind).copy(alpha = 0.15f))
+                            .border(1.dp, kindColor(e.kind).copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
+                        Text(e.emoji, fontSize = 28.sp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            FitText(e.title, MaterialTheme.typography.titleMedium)
+                            FitText(
+                                listOf(
+                                    e.time,
+                                    if (e.until.isNotEmpty()) "until " + LocalDate.parse(e.until).let { it.month.getDisplayName(TextStyle.SHORT, Locale.US) + " " + it.dayOfMonth } else "",
+                                    kindLabel(e.kind),
+                                ).filter { it.isNotBlank() }.joinToString(" · "),
+                                MaterialTheme.typography.bodySmall,
+                                color = kindColor(e.kind),
+                            )
+                        }
+                        if (parent && e.kind != EventKind.HOLIDAY && e.kind != EventKind.PHONE) {
+                            IconButton(onClick = { haptics.tick(); onRemove(e) }) { Icon(Icons.Filled.Delete, contentDescription = "Remove", tint = HQ.TextSecondary) }
                         }
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-        dismissButton = { if (parent) TextButton(onClick = { haptics.tap(); onAdd() }) { Text("+ Add to this day") } },
-    )
+        }
+    }
 }
 
 /** Pick which of the phone's own calendars show in Family HQ. Only on this phone. */
@@ -416,7 +436,7 @@ private fun EventDialog(start: LocalDate, haptics: Haptics, onDismiss: () -> Uni
                     value = title,
                     onValueChange = {
                         title = it.take(40)
-                        if (!emojiTouched) emoji = io.github.dathaze20.familyhq.data.EventEmoji.guess(it).takeIf { e -> e != "📅" } ?: kindEmoji(kind)
+                        if (!emojiTouched) emoji = io.github.dathaze20.familyhq.data.EventEmoji.guess(it).takeIf { e -> e != "📌" } ?: kindEmoji(kind)
                     },
                     label = { Text(if (kind == EventKind.BIRTHDAY) "Whose? (Mason's birthday)" else "What? (Pajama day, dentist)") },
                     singleLine = true,
