@@ -53,7 +53,8 @@ Still to do:
 - `firestore.rules` must be updated alongside any new collection, and the owner pastes it into
   the Firebase console.
 - No family members' names, ages or personal details in code, docs or commit messages.
-- Releases: push a tag `vX.Y.Z` (minor and patch under 100). `release.yml` signs with the private
+- Releases: raise `version.txt` (X.Y.Z, minor and patch under 100) and push to main. `release.yml`
+  builds, signs and publishes `vX.Y.Z` and creates the tag itself (a pushed tag also works). `release.yml` signs with the private
   key in GitHub Secrets, pins its certificate, and publishes `family-hq-vX.Y.Z.apk`. The app's
   updater (`update/`) finds it by itself. Never change the signing key: phones would refuse updates.
 - The Build APK workflow's artifact is a throwaway-key test build, not for installing.

@@ -1,9 +1,14 @@
 name: Release
 
-# Pushing a tag like v1.2.0 publishes a GitHub Release with the signed APK attached. That release
-# is what the app's built-in updater finds: every phone checks it and offers the update by itself.
+# Publishes a GitHub Release with the signed APK attached. That release is what the app's built-in
+# updater finds: every phone checks it and offers the update by itself.
+#
+# The normal way: raise the number in version.txt and push to main. This workflow builds, signs and
+# publishes v<that number>, creating the tag itself. Pushing a tag like v1.2.0 also works.
 on:
   push:
+    branches: [main]
+    paths: ["version.txt"]
     tags: ["v*"]
   workflow_dispatch:
     inputs:
@@ -30,7 +35,13 @@ jobs:
       - name: Work out the version
         id: version
         run: |
-          raw="${{ github.event.inputs.tag || github.ref_name }}"
+          if [ -n "${{ github.event.inputs.tag }}" ]; then
+            raw="${{ github.event.inputs.tag }}"
+          elif [ "${{ github.ref_type }}" = "branch" ]; then
+            raw="v$(tr -d ' \r\n' < version.txt)"
+          else
+            raw="${{ github.ref_name }}"
+          fi
           name="${raw#v}"
           if ! printf '%s' "$name" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
             echo "::error::Tag '$raw' is not v<major>.<minor>.<patch>; the updater could not read it."
@@ -44,6 +55,13 @@ jobs:
           echo "tag=v$name" >> "$GITHUB_OUTPUT"
           echo "name=$name" >> "$GITHUB_OUTPUT"
           echo "code=$(( major * 10000 + minor * 100 + patch ))" >> "$GITHUB_OUTPUT"
+          # A version that already has its APK is never rebuilt; raise version.txt instead.
+          assets="$(gh api "repos/${{ github.repository }}/releases/tags/v$name" --jq '[.assets[].name] | join(",")' 2>/dev/null || true)"
+          if printf '%s' "$assets" | grep -q '\.apk'; then
+            echo "::error::v$name is already published with its APK. Raise version.txt to publish a new one."; exit 1
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       - name: Require the signing key
         env:
@@ -61,10 +79,16 @@ jobs:
           if [ -n "$missing" ]; then
             echo "::error::Cannot publish: missing repository secret(s):$missing"; exit 1
           fi
+          # Pull just the key out of the secret, even if extra lines (names, labels) or line breaks
+          # were pasted with it: keep only long lines made purely of base64 characters.
+          keyb64() { printf '%s\n' "$B64" | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -E '^[A-Za-z0-9+/=]{20,}$' | tr -d '\n'; }
           store="$RUNNER_TEMP/keycheck.p12"
           trap 'rm -f "$store"' EXIT
-          printf '%s' "$B64" | base64 -d > "$store" 2>/dev/null \
-            || { echo "::error::RELEASE_KEYSTORE_BASE64 is not valid base64"; exit 1; }
+          key="$(keyb64)"
+          if [ -z "$key" ] || ! printf '%s' "$key" | base64 -d > "$store" 2>/dev/null; then
+            echo "::error::RELEASE_KEYSTORE_BASE64 has no usable key block (${#B64} characters pasted, ${#key} usable). Paste only the long block that starts with MII."
+            exit 1
+          fi
           keytool -list -keystore "$store" -storepass "$STOREPASS" -alias "$ALIAS" >/dev/null 2>&1 \
             || { echo "::error::the keystore, its password or the alias is not usable"; exit 1; }
 
@@ -99,9 +123,12 @@ jobs:
           APP_VERSION_CODE: ${{ steps.version.outputs.code }}
         run: |
           set -uo pipefail
+          # Pull just the key out of the secret, even if extra lines (names, labels) or line breaks
+          # were pasted with it: keep only long lines made purely of base64 characters.
+          keyb64() { printf '%s\n' "$B64" | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -E '^[A-Za-z0-9+/=]{20,}$' | tr -d '\n'; }
           store="$RUNNER_TEMP/release.p12"
           trap 'rm -f "$store"' EXIT
-          printf '%s' "$B64" | base64 -d > "$store"
+          keyb64 | base64 -d > "$store"
           export RELEASE_KEYSTORE_PATH="$store"
 
           ./gradlew assembleRelease --no-daemon 2>&1 | tee -a compile.log
@@ -147,6 +174,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          make_latest: "true"
           name: Family HQ ${{ steps.version.outputs.tag }}
           body_path: NOTES.md
           files: dist/*.apk
