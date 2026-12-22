@@ -64,6 +64,7 @@ class FamilyRepository(
             order = (d.getLong("order") ?: 0L).toInt(),
             goalRewardId = d.getString("goalRewardId"),
             archived = d.getBoolean("archived") ?: false,
+            title = d.getString("title") ?: "",
         )
     }
 
@@ -225,8 +226,12 @@ class FamilyRepository(
 
     // ---------- profiles ----------
 
-    suspend fun addMember(fid: String, name: String, role: Role, colorIndex: Int, avatar: String?, order: Int) {
-        family(fid).collection("members").document().set(memberMap(name, role, colorIndex, avatar, order)).await()
+    suspend fun addMember(fid: String, name: String, role: Role, colorIndex: Int, avatar: String?, order: Int, title: String = "") {
+        family(fid).collection("members").document().set(memberMap(name, role, colorIndex, avatar, order) + ("title" to title)).await()
+    }
+
+    suspend fun setTitle(fid: String, id: String, title: String) {
+        family(fid).collection("members").document(id).update("title", title).await()
     }
 
     suspend fun updateMember(fid: String, id: String, name: String, colorIndex: Int, avatar: String?) {

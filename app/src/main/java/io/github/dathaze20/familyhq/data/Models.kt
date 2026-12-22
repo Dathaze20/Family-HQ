@@ -34,6 +34,8 @@ data class Member(
     val goalRewardId: String? = null,
     /** Removed profiles are archived, never deleted, so their money history is never orphaned. */
     val archived: Boolean = false,
+    /** What a parent is called under their circle: Mom, Dad, Grandma... Empty shows "Parent". */
+    val title: String = "",
 )
 
 data class Task(

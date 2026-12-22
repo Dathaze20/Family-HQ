@@ -1013,6 +1013,7 @@ private fun FamilyTab(vm: AppViewModel, me: Member, family: Family?, haptics: Ha
     var newCode by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Member?>(null) }
     var addingKid by remember { mutableStateOf(false) }
+    var addingParent by remember { mutableStateOf(false) }
     var settingPin by remember { mutableStateOf(false) }
     var pinFirst by remember { mutableStateOf<String?>(null) }
 
@@ -1084,6 +1085,13 @@ private fun FamilyTab(vm: AppViewModel, me: Member, family: Family?, haptics: Ha
             }
         }
         item {
+            OutlinedButton(onClick = { haptics.tap(); addingParent = true }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Filled.Add, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Add a parent who shares this phone")
+            }
+        }
+        item {
             OutlinedButton(onClick = { haptics.tap(); pinFirst = null; settingPin = true }, modifier = Modifier.fillMaxWidth()) {
                 Text(if (me.pinHash == null) "Set my parent PIN" else "Change my parent PIN")
             }
@@ -1102,6 +1110,22 @@ private fun FamilyTab(vm: AppViewModel, me: Member, family: Family?, haptics: Ha
         }
     }
 
+    if (addingParent) {
+        var newTitle = ""
+        MemberDialog(
+            title = "Add a parent on this phone",
+            initial = null,
+            nextColor = members.size,
+            haptics = haptics,
+            onDismiss = { addingParent = false },
+            onDelete = null,
+            asParent = true,
+            onTitle = { newTitle = it },
+        ) { name, color, avatar ->
+            vm.addParent(name, color, avatar, newTitle)
+            addingParent = false
+        }
+    }
     if (addingKid) {
         MemberDialog(title = "Add a kid", initial = null, nextColor = members.size, haptics = haptics, onDismiss = { addingKid = false }, onDelete = null) { name, color, avatar ->
             vm.addKid(name, color, avatar)
@@ -1116,6 +1140,7 @@ private fun FamilyTab(vm: AppViewModel, me: Member, family: Family?, haptics: Ha
             haptics = haptics,
             onDismiss = { editing = null },
             onDelete = if (m.role == Role.KID) ({ archiving = m; editing = null }) else null,
+            onTitle = { vm.setTitle(m.id, it) },
         ) { name, color, avatar ->
             vm.updateMember(m.id, name, color, avatar)
             editing = null
@@ -1174,10 +1199,13 @@ private fun MemberDialog(
     haptics: Haptics,
     onDismiss: () -> Unit,
     onDelete: (() -> Unit)?,
+    asParent: Boolean = initial?.role == Role.PARENT,
+    onTitle: ((String) -> Unit)? = null,
     onSave: (String, Int, String?) -> Unit,
 ) {
     val context = LocalContext.current
     var name by remember { mutableStateOf(initial?.name ?: "") }
+    var parentTitle by remember { mutableStateOf(initial?.title ?: "") }
     var color by remember { mutableIntStateOf(nextColor.mod(HQ.ProfileColors.size)) }
     var avatar by remember { mutableStateOf(initial?.avatar) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -1193,6 +1221,22 @@ private fun MemberDialog(
                     picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 }) {
                     Avatar(name.ifBlank { "?" }, avatar, HQ.profileColor(color), size = 96.dp)
+                }
+                if (asParent) {
+                    // What shows under the circle: Mom, Dad, or anything else.
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("Mom", "Dad", "Parent").forEach { t ->
+                            val on = parentTitle.ifBlank { "Parent" } == t
+                            Text(
+                                t,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (on) HQ.Ground else HQ.TextPrimary,
+                                modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) HQ.Violet else HQ.SurfaceRaised)
+                                    .clickable { haptics.tick(); parentTitle = if (t == "Parent") "" else t }
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
                 }
                 Text("Tap the circle for a photo, or pick a character:", color = HQ.TextSecondary, style = MaterialTheme.typography.bodySmall)
                 EmojiAvatarPicker(HQ.profileColor(color), avatar, haptics) { avatar = it }
@@ -1217,7 +1261,13 @@ private fun MemberDialog(
                 }
             }
         },
-        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { haptics.success(); onSave(name, color, avatar) }) { Text("Save") } },
+        confirmButton = {
+            TextButton(enabled = name.isNotBlank(), onClick = {
+                haptics.success()
+                if (asParent && parentTitle != (initial?.title ?: "")) onTitle?.invoke(parentTitle)
+                onSave(name, color, avatar)
+            }) { Text("Save") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

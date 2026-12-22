@@ -255,6 +255,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- profiles ----------
 
+    /** A parent who shares this phone instead of signing in on their own (PIN-protected like any parent). */
+    fun addParent(name: String, colorIndex: Int, avatar: String?, title: String) = familyWork { r, f ->
+        r.addMember(f, name.trim(), Role.PARENT, colorIndex, avatar, members.value.size, title)
+    }
+
+    fun setTitle(id: String, title: String) = familyWork { r, f -> r.setTitle(f, id, title) }
+
     fun addKid(name: String, colorIndex: Int, avatar: String?) = familyWork { r, f ->
         r.addMember(f, name.trim(), Role.KID, colorIndex, avatar, members.value.size)
     }

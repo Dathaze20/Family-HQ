@@ -236,7 +236,7 @@ private fun ProfileCircle(m: Member, size: Dp, haptics: Haptics, onClick: () -> 
         Spacer(Modifier.height(4.dp))
         FitText(m.name, MaterialTheme.typography.titleMedium, color = c)
         if (m.role == Role.PARENT) {
-            FitText("Parent", MaterialTheme.typography.labelSmall, color = HQ.TextSecondary)
+            FitText(m.title.ifBlank { "Parent" }, MaterialTheme.typography.labelSmall, color = HQ.TextSecondary)
         }
     }
 }
