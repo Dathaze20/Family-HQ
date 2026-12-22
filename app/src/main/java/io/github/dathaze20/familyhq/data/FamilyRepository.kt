@@ -234,6 +234,11 @@ class FamilyRepository(
             .update(mapOf("name" to name, "colorIndex" to colorIndex, "avatar" to avatar)).await()
     }
 
+    /** Just the picture: a photo, or "emoji:🦖" for a character. */
+    suspend fun setAvatar(fid: String, id: String, avatar: String?) {
+        family(fid).collection("members").document(id).update("avatar", avatar).await()
+    }
+
     suspend fun setPin(fid: String, memberId: String, pin: String) {
         family(fid).collection("members").document(memberId)
             .update("pinHash", Pin.hash(memberId, pin)).await()
@@ -532,7 +537,14 @@ class FamilyRepository(
 
     /** Un-checks a free checklist item. */
     suspend fun undo(fid: String, kidId: String, task: Task, date: String) {
-        family(fid).collection("completions").document(Routine.completionId(date, kidId, task.id)).delete().await()
+        val ref = family(fid).collection("completions").document(Routine.completionId(date, kidId, task.id))
+        // Only something still waiting (or a free checklist tick) comes back; approved pay stays.
+        db.runTransaction { tx ->
+            val snap = tx.get(ref)
+            val status = snap.getString("status")
+            if (status == "pending" || (status == "approved" && (snap.getLong("cents") ?: 0L) == 0L)) tx.delete(ref)
+            null
+        }.await()
     }
 
     /**

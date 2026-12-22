@@ -66,6 +66,15 @@ test('rejected work can be sent again', async () => {
   await assertSucceeds(mom().doc('families/f1/completions/c1').set({ kidId: 'kid1', cents: 25, status: 'pending', title: 'Bed' }));
 });
 
+test('an accidental tap can be taken back while it is still waiting', async () => {
+  await assertSucceeds(mom().doc('families/f1/completions/c1').delete());
+});
+
+test('an approved, paid step cannot be taken back', async () => {
+  await assertSucceeds(pay(mom(), 'c1'));
+  await assertFails(mom().doc('families/f1/completions/c1').delete());
+});
+
 test('a paid step cannot be created already approved', async () => {
   await assertFails(mom().doc('families/f1/completions/c2').set({ kidId: 'kid1', cents: 25, status: 'approved' }));
 });

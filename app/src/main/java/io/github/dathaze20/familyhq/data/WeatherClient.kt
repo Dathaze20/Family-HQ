@@ -17,7 +17,9 @@ data class Weather(
 ) {
     val sky get() = WeatherRules.sky(code)
     val emoji get() = WeatherRules.emoji(sky, isDay)
-    val feel get() = WeatherRules.feel(lowF.coerceAtMost(nowF))
+    /** How it feels right now (46° is Cold, not Freezing); the clothes still plan for the day's low. */
+    val feel get() = WeatherRules.feel(nowF)
+    val laterFeel get() = WeatherRules.feel(lowF).takeIf { lowF < nowF - 5 && it != feel }
     val outfit get() = WeatherRules.outfit(lowF, sky, rainChance)
 
     /** The sentence the app reads out loud. */
@@ -32,7 +34,8 @@ data class Weather(
             WeatherRules.Sky.SNOW -> "snowy"
             WeatherRules.Sky.STORM -> "stormy"
         }
-        return "Today is ${feel.lowercase()} and $skyWords. It is ${nowF.toInt()} degrees. Wear: $clothes."
+        val later = laterFeel?.let { " Later it gets ${it.lowercase()}." } ?: ""
+        return "Right now it's ${feel.lowercase()} and $skyWords, ${nowF.toInt()} degrees.$later Wear: $clothes."
     }
 }
 

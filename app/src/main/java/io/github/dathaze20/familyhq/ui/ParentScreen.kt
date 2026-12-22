@@ -1187,14 +1187,15 @@ private fun MemberDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Box(Modifier.clickable {
                     haptics.tap()
                     picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 }) {
                     Avatar(name.ifBlank { "?" }, avatar, HQ.profileColor(color), size = 96.dp)
                 }
-                Text("Tap the circle to pick a photo", color = HQ.TextSecondary, style = MaterialTheme.typography.bodySmall)
+                Text("Tap the circle for a photo, or pick a character:", color = HQ.TextSecondary, style = MaterialTheme.typography.bodySmall)
+                EmojiAvatarPicker(HQ.profileColor(color), avatar, haptics) { avatar = it }
                 OutlinedTextField(
                     value = name, onValueChange = { name = it.take(20) }, label = { Text("Name") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),

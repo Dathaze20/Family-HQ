@@ -263,6 +263,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         r.updateMember(f, id, name.trim(), colorIndex, avatar)
     }
 
+    fun setAvatar(id: String, avatar: String?) = familyWork { r, f -> r.setAvatar(f, id, avatar) }
+
     fun archiveMember(id: String, archived: Boolean = true) = familyWork { r, f -> r.setArchived(f, id, archived) }
 
     fun newJoinCode() = familyWork { r, f ->

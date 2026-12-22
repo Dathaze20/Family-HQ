@@ -1,19 +1,38 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A house with four glowing circles inside: the family's profiles under one roof.
-     Kept inside 24..84 so the launcher mask never crops it. -->
+<!-- Home, with a heart for a door, a golden roof and sparkles: the family's place.
+     Kept inside the launcher's safe circle so no mask crops it. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <group
+        android:pivotX="54"
+        android:pivotY="56"
+        android:scaleX="0.86"
+        android:scaleY="0.86">
+    <!-- House body -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M35,52 L73,52 L73,79 Q73,83 69,83 L39,83 Q35,83 35,79 Z" />
+    <!-- Roof -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#8B5CF6"
-        android:strokeWidth="5"
+        android:strokeColor="#FACC15"
+        android:strokeWidth="7"
+        android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M28,52 L54,30 L80,52 L80,80 L28,80 Z" />
-    <path android:fillColor="#22D3EE" android:pathData="M44,58 m-6,0 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0" />
-    <path android:fillColor="#F472B6" android:pathData="M64,58 m-6,0 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0" />
-    <path android:fillColor="#FACC15" android:pathData="M44,72 m-5,0 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0" />
-    <path android:fillColor="#34D399" android:pathData="M64,72 m-5,0 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0" />
+        android:pathData="M29,55 L54,33 L79,55" />
+    <!-- Heart door -->
+    <path
+        android:fillColor="#F472B6"
+        android:pathData="M54,78 C45,71.5 45.5,63.5 50,62.8 C52.2,62.4 53.6,63.8 54,65.4 C54.4,63.8 55.8,62.4 58,62.8 C62.5,63.5 63,71.5 54,78 Z" />
+    <!-- Sparkles -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M74,28 L75.6,33.4 L81,35 L75.6,36.6 L74,42 L72.4,36.6 L67,35 L72.4,33.4 Z" />
+    <path
+        android:fillColor="#FDE68A"
+        android:pathData="M34,33 L35,36 L38,37 L35,38 L34,41 L33,38 L30,37 L33,36 Z" />
+    </group>
 </vector>

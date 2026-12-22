@@ -101,8 +101,8 @@ service cloud.firestore {
       }
 
       // Check-offs. Waiting -> approved (only together with its payment) or rejected; rejected ->
-      // waiting again. Approved is final. A free Ready to Go item may be created already approved,
-      // and only those can be un-checked.
+      // waiting again. Approved is final. A free Ready to Go item may be created already approved.
+      // A kid can take back a step still waiting (an accidental tap), or un-check a free item.
       match /completions/{cid} {
         function payment() {
           return path('/databases/' + database + '/documents/families/' + fid + '/ledger/pay_' + cid);
@@ -119,7 +119,8 @@ service cloud.firestore {
             || (resource.data.status == 'rejected' && request.resource.data.status == 'pending')
           );
         allow delete: if isParent(fid)
-          && resource.data.status == 'approved' && resource.data.cents == 0 && !exists(payment());
+          && (resource.data.status == 'pending'
+            || (resource.data.status == 'approved' && resource.data.cents == 0 && !exists(payment())));
       }
 
       match /{sub}/{doc} {

@@ -32,7 +32,8 @@ import java.io.ByteArrayOutputStream
 /** The round profile picture, ringed in the member's color. Falls back to their initial. */
 @Composable
 fun Avatar(name: String, avatar: String?, color: Color, size: Dp, ring: Dp = 4.dp) {
-    val image: ImageBitmap? = remember(avatar) { avatar?.let(::decodeAvatar) }
+    val emoji = avatar?.removePrefix(EMOJI_PREFIX)?.takeIf { avatar.startsWith(EMOJI_PREFIX) }
+    val image: ImageBitmap? = remember(avatar) { avatar?.takeIf { emoji == null }?.let(::decodeAvatar) }
     Box(
         modifier = Modifier
             .size(size)
@@ -42,7 +43,9 @@ fun Avatar(name: String, avatar: String?, color: Color, size: Dp, ring: Dp = 4.d
             .background(color.copy(alpha = 0.22f)),
         contentAlignment = Alignment.Center,
     ) {
-        if (image != null) {
+        if (emoji != null) {
+            Text(emoji, fontSize = (size.value * 0.5f).sp)
+        } else if (image != null) {
             Image(
                 bitmap = image,
                 contentDescription = name,
@@ -59,6 +62,16 @@ fun Avatar(name: String, avatar: String?, color: Color, size: Dp, ring: Dp = 4.d
         }
     }
 }
+
+/** A profile picture can be a character emoji instead of a photo: stored as "emoji:🦖". */
+const val EMOJI_PREFIX = "emoji:"
+
+/** Characters kids can be. Bright, fun, no brands. */
+val AvatarEmojis = listOf(
+    "🦖", "🦈", "🐯", "🦁", "🐼", "🦊", "🐺", "🐲", "🦄", "🐙", "🦅", "🐸",
+    "🚀", "🛸", "🤖", "👾", "🎮", "⚽", "🏀", "🏈", "🛹", "🎸", "🔥", "⚡",
+    "🌟", "🌈", "🍕", "🍩", "😎", "🥷", "🦸", "🧙",
+)
 
 private fun decodeAvatar(b64: String): ImageBitmap? = try {
     val bytes = Base64.decode(b64, Base64.DEFAULT)

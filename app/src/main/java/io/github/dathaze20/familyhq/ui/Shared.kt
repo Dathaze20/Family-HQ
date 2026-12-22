@@ -16,6 +16,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -222,6 +224,32 @@ fun RoutineChips(selected: String, haptics: Haptics, modifier: Modifier = Modifi
                     color = if (on) HQ.Ground else HQ.TextPrimary,
                     minScale = 0.5f,
                 )
+            }
+        }
+    }
+}
+
+
+/** A grid of characters to be. Tap one and it's your circle. */
+@Composable
+fun EmojiAvatarPicker(color: Color, current: String?, haptics: Haptics, onPick: (String) -> Unit) {
+    val rows = AvatarEmojis.chunked(6)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        rows.forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                row.forEach { e ->
+                    val on = current == EMOJI_PREFIX + e
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .aspectRatio(1f)
+                            .clip(CircleShape)
+                            .background(if (on) color.copy(alpha = 0.45f) else HQ.SurfaceRaised)
+                            .border(if (on) 2.dp else 0.dp, color, CircleShape)
+                            .clickable { haptics.tap(); onPick(EMOJI_PREFIX + e) },
+                        contentAlignment = Alignment.Center,
+                    ) { Text(e, fontSize = 24.sp) }
+                }
             }
         }
     }

@@ -57,10 +57,13 @@ fun WeatherScreen(vm: AppViewModel, weather: Weather?, family: Family?, back: Sc
     val pulse by rememberInfiniteTransition(label = "sky").animateFloat(
         0.94f, 1.06f, infiniteRepeatable(tween(2600, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "pulse",
     )
-    val skyColor = when (weather?.sky) {
-        WeatherRules.Sky.SUN -> HQ.Gold
-        WeatherRules.Sky.RAIN, WeatherRules.Sky.STORM -> HQ.Cyan
-        WeatherRules.Sky.SNOW -> Color.White
+    // The color says how it feels: icy blue when cold, gold when warm, orange when hot.
+    val skyColor = when (weather?.feel) {
+        "Freezing" -> Color(0xFF7DD3FC)
+        "Cold" -> HQ.Cyan
+        "Cool" -> HQ.Violet
+        "Warm" -> HQ.Gold
+        "Hot" -> HQ.Orange
         else -> HQ.Violet
     }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp)) {
@@ -100,12 +103,14 @@ fun WeatherScreen(vm: AppViewModel, weather: Weather?, family: Family?, back: Sc
                 .weight(1f)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(32.dp))
-                .background(Brush.verticalGradient(listOf(skyColor.copy(alpha = 0.22f), HQ.Surface)))
+                .background(Brush.verticalGradient(listOf(skyColor.copy(alpha = 0.35f), skyColor.copy(alpha = 0.08f), HQ.Surface)))
+                .border(1.dp, skyColor.copy(alpha = 0.5f), RoundedCornerShape(32.dp))
                 .padding(20.dp),
             verticalArrangement = Arrangement.SpaceEvenly,
         ) {
             Text(weather.emoji, fontSize = 96.sp, lineHeight = 104.sp, modifier = Modifier.scale(pulse))
             Text(weather.feel, style = MaterialTheme.typography.displaySmall, color = skyColor)
+            weather.laterFeel?.let { FitText("Gets ${it.lowercase()} later 🥶", MaterialTheme.typography.titleMedium, color = HQ.TextPrimary) }
             Text(
                 "${weather.nowF.toInt()}° now · high ${weather.highF.toInt()}° · low ${weather.lowF.toInt()}°" +
                     if (weather.rainChance > 0) " · ${weather.rainChance}% rain" else "",
@@ -125,8 +130,8 @@ fun WeatherScreen(vm: AppViewModel, weather: Weather?, family: Family?, back: Sc
                         .weight(1f)
                         .clip(RoundedCornerShape(20.dp))
                         .background(HQ.Surface)
-                        .border(1.dp, HQ.Cyan.copy(alpha = 0.7f), RoundedCornerShape(20.dp))
-                        .padding(vertical = 14.dp),
+                        .border(1.dp, skyColor.copy(alpha = 0.7f), RoundedCornerShape(20.dp))
+                        .padding(vertical = 14.dp, horizontal = 6.dp),
                 ) {
                     Text(emoji, fontSize = 36.sp)
                     FitText(name, MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)

@@ -125,6 +125,8 @@ fun KidHomeScreen(
 
     var answer by remember { mutableStateOf<Pair<String, String>?>(null) }
     var showHistory by remember { mutableStateOf(false) }
+    var pickingLook by remember { mutableStateOf(false) }
+    val homeParty = LocalCelebrate.current
     val context = LocalContext.current
     val listen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         val heard = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() ?: return@rememberLauncherForActivityResult
@@ -162,7 +164,10 @@ fun KidHomeScreen(
             IconButton(onClick = { haptics.tick(); vm.go(Screen.Picker) }) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Switch profile")
             }
-            Avatar(kid.name, kid.avatar, color, size = 44.dp, ring = 3.dp)
+            // Tap your own circle to pick a character.
+            Box(Modifier.clip(CircleShape).clickable { haptics.tap(); pickingLook = true }) {
+                Avatar(kid.name, kid.avatar, color, size = 44.dp, ring = 3.dp)
+            }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 FitText(greeting() + ",", MaterialTheme.typography.bodySmall, color = HQ.TextSecondary)
@@ -321,6 +326,21 @@ fun KidHomeScreen(
         }
     }
 
+    if (pickingLook) {
+        AlertDialog(
+            onDismissRequest = { pickingLook = false },
+            title = { FitText("Pick your character", MaterialTheme.typography.titleLarge) },
+            text = {
+                EmojiAvatarPicker(color, kid.avatar, haptics) { look ->
+                    vm.setAvatar(kid.id, look)
+                    haptics.success()
+                    homeParty.small()
+                    pickingLook = false
+                }
+            },
+            confirmButton = { TextButton(onClick = { pickingLook = false }) { Text("Close") } },
+        )
+    }
     if (showHistory) {
         KidHistory(kid, Money.history(ledger, kid.id), color, speaker, haptics) { showHistory = false }
     }
@@ -378,7 +398,12 @@ fun MissionScreen(
         } else if (Routines.isFree(routine)) {
             ReadyChecklist(vm, kid, routine, mine, done, color, weather, haptics, speaker, Modifier.weight(1f))
         } else {
-            StepByStep(vm, kid, routine, mine, done, color, haptics, speaker, Modifier.weight(1f))
+            // The last step still waiting for a parent can be taken back if it was tapped by accident.
+            val waitingIds = todayCompletions
+                .filter { it.kidId == kid.id && it.status == io.github.dathaze20.familyhq.data.CompletionStatus.PENDING }
+                .map { it.taskId }.toSet()
+            val takeBack = mine.lastOrNull { it.id in waitingIds }
+            StepByStep(vm, kid, routine, mine, done, takeBack, color, haptics, speaker, Modifier.weight(1f))
         }
     }
 }
@@ -390,12 +415,14 @@ private fun StepByStep(
     routine: String,
     mine: List<Task>,
     done: Set<String>,
+    takeBack: Task?,
     color: Color,
     haptics: Haptics,
     speaker: Speaker,
     modifier: Modifier,
 ) {
     val context = LocalContext.current
+    var confirmUndo by remember { mutableStateOf<Task?>(null) }
     // Jobs can be done in any order, so the kid picks; routines go in order.
     var picked by remember { mutableStateOf<String?>(null) }
     val current = mine.firstOrNull { it.id == picked && it.id !in done } ?: Routine.nextTask(mine, done)
@@ -479,6 +506,31 @@ private fun StepByStep(
             }
         }
 
+        if (takeBack != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .padding(bottom = 8.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(HQ.SurfaceRaised)
+                    .clickable { haptics.tick(); confirmUndo = takeBack }
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            ) {
+                Text("↩", color = HQ.Gold, fontWeight = FontWeight.Black)
+                Spacer(Modifier.width(8.dp))
+                FitText("Oops! Undo \"${takeBack.title}\"", MaterialTheme.typography.labelLarge, color = HQ.TextSecondary)
+            }
+        }
+        confirmUndo?.let { t ->
+            AlertDialog(
+                onDismissRequest = { confirmUndo = null },
+                title = { Text("Take back \"${t.title}\"?") },
+                text = { Text("It goes back on your list so you can do it for real.") },
+                confirmButton = { TextButton(onClick = { haptics.tap(); vm.undo(kid.id, t); confirmUndo = null }) { Text("Yes, undo") } },
+                dismissButton = { TextButton(onClick = { confirmUndo = null }) { Text("Keep it") } },
+            )
+        }
         if (cameraTrouble) {
             AlertDialog(
                 onDismissRequest = { cameraTrouble = false },

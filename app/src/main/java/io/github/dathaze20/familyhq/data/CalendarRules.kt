@@ -167,13 +167,13 @@ object WeatherRules {
         when {
             lowF < 33 -> {
                 out += "🧥" to "Heavy coat"
-                out += "🧢" to "Hat"
+                out += "🧢" to "Warm hat"
                 out += "🧤" to "Gloves"
                 out += "🧣" to "Scarf"
             }
             lowF < 50 -> {
                 out += "🧥" to "Coat"
-                out += "🧢" to "Hat"
+                out += "🧢" to "Warm hat"
             }
             lowF < 62 -> out += "🧥" to "Light jacket"
             else -> out += "👕" to "T-shirt weather"
