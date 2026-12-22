@@ -55,3 +55,28 @@ object Money {
     fun balance(entries: List<LedgerEntry>, kidId: String): Long =
         entries.filter { it.kidId == kidId }.sumOf { it.cents }
 }
+
+/** The whole money history as a spreadsheet file anyone can open: date, kid, what for, amount, balance. */
+object LedgerCsv {
+    fun build(entries: List<LedgerEntry>, names: Map<String, String>, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
+        val sb = StringBuilder("Date,Kid,What for,Amount,Balance after\n")
+        val running = mutableMapOf<String, Long>()
+        entries.sortedBy { if (it.at == 0L) Long.MAX_VALUE else it.at }.forEach { e ->
+            val bal = (running[e.kidId] ?: 0L) + e.cents
+            running[e.kidId] = bal
+            val date = if (e.at == 0L) "" else java.time.Instant.ofEpochMilli(e.at).atZone(zone).toLocalDate().toString()
+            sb.append(date).append(',')
+                .append(cell(names[e.kidId] ?: "Removed profile")).append(',')
+                .append(cell(e.reason)).append(',')
+                .append(Money.format(e.cents)).append(',')
+                .append(Money.format(bal)).append('\n')
+        }
+        return sb.toString()
+    }
+
+    /** Quotes a cell when it holds a comma, quote or line break, and blocks spreadsheet formulas. */
+    fun cell(s: String): String {
+        val safe = if (s.isNotEmpty() && s[0] in "=+-@") "'$s" else s
+        return if (safe.any { it == ',' || it == '"' || it == '\n' }) "\"" + safe.replace("\"", "\"\"") + "\"" else safe
+    }
+}

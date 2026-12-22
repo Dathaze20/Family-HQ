@@ -33,6 +33,8 @@ import io.github.dathaze20.familyhq.data.Member
 import io.github.dathaze20.familyhq.data.Pin
 import io.github.dathaze20.familyhq.data.Role
 import java.time.LocalDate
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.unit.Dp
 import java.time.LocalTime
@@ -55,13 +57,20 @@ fun PickerScreen(
     haptics: Haptics,
 ) {
     var pinFor by remember { mutableStateOf<Member?>(null) }
+    // A parent with no PIN must make one before the parent area opens, so kids can't wander in.
+    var newPinFor by remember { mutableStateOf<Member?>(null) }
+    var newPinFirst by remember { mutableStateOf<String?>(null) }
     val ordered = members.sortedWith(compareBy({ it.role != Role.KID }, { it.order }, { it.name }))
 
     val pick: (Member) -> Unit = { m ->
         if (m.role == Role.KID) {
             vm.go(Screen.KidHome(m.id))
         } else if (m.pinHash == null) {
-            vm.go(Screen.Parent(m.id))
+            newPinFirst = null
+            newPinFor = m
+        } else if (vm.pinLockedFor() > 0) {
+            haptics.error()
+            vm.pinResult(false)
         } else {
             pinFor = m
         }
@@ -109,7 +118,8 @@ fun PickerScreen(
                 FitText(greeting() + ". Who's here?", MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center, maxLines = 2)
                 Spacer(Modifier.weight(0.4f))
                 FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
+                    // Big families: the circles scroll instead of pushing the rooms off screen.
+                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally),
                     verticalArrangement = Arrangement.spacedBy(if (short) 8.dp else 20.dp),
                 ) {
@@ -139,13 +149,42 @@ fun PickerScreen(
             haptics = haptics,
             onDismiss = { pinFor = null },
         ) { pin ->
+            if (vm.pinLockedFor() > 0) {
+                pinFor = null
+                return@PinPadDialog false
+            }
             val ok = Pin.matches(m.id, pin, m.pinHash)
+            vm.pinResult(ok)
             if (ok) {
                 haptics.success()
                 pinFor = null
                 vm.go(Screen.Parent(m.id))
+            } else if (vm.pinLockedFor() > 0) {
+                pinFor = null
             }
             ok
+        }
+    }
+    newPinFor?.let { m ->
+        PinPadDialog(
+            title = if (newPinFirst == null) "Make your 4-digit parent PIN" else "Type it again",
+            accent = HQ.profileColor(m.colorIndex),
+            haptics = haptics,
+            onDismiss = { newPinFor = null },
+        ) { pin ->
+            val first = newPinFirst
+            when {
+                !Pin.isValid(pin) -> false
+                first == null -> { newPinFirst = pin; true }
+                first == pin -> {
+                    vm.setPin(m.id, pin)
+                    haptics.success()
+                    newPinFor = null
+                    vm.go(Screen.Parent(m.id))
+                    true
+                }
+                else -> { newPinFirst = null; false }
+            }
         }
     }
 }

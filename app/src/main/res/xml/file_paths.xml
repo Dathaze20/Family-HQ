@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Only these two cache folders are shared: downloaded updates, and proof photos the camera writes. -->
+<!-- Only these cache folders are shared: downloaded updates, proof photos the camera writes,
+     and the money history file a parent chooses to share. -->
 <paths>
     <cache-path
         name="updates"
@@ -7,4 +8,7 @@
     <cache-path
         name="proof"
         path="proof/" />
+    <cache-path
+        name="exports"
+        path="exports/" />
 </paths>

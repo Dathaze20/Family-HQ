@@ -44,6 +44,11 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.SwitchAccount
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.runtime.collectAsState
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxHeight
+import io.github.dathaze20.familyhq.data.CompletionStatus
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Cloud
@@ -104,6 +109,7 @@ import kotlinx.coroutines.launch
 private data class Section(val label: String, val icon: ImageVector)
 
 private val sections = listOf(
+    Section("Today", Icons.Filled.Dashboard),
     Section("Approve", Icons.Filled.TaskAlt),
     Section("Wallets", Icons.Filled.AccountBalanceWallet),
     Section("Routine", Icons.Filled.WbSunny),
@@ -125,7 +131,7 @@ fun ParentScreen(
     update: UpdateState,
     haptics: Haptics,
 ) {
-    var section by rememberSaveable { mutableIntStateOf(0) }
+    var section by rememberSaveable { mutableIntStateOf(if (pending.isNotEmpty()) 1 else 0) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     BackHandler {
@@ -152,7 +158,7 @@ fun ParentScreen(
                         label = { Text(sec.label) },
                         icon = { Icon(sec.icon, contentDescription = null) },
                         badge = {
-                            if (i == 0 && pending.isNotEmpty()) {
+                            if (i == 1 && pending.isNotEmpty()) {
                                 Text("${pending.size}", color = HQ.Gold, fontWeight = FontWeight.Bold)
                             }
                         },
@@ -225,14 +231,14 @@ fun ParentScreen(
                     MaterialTheme.typography.headlineSmall,
                     modifier = Modifier.weight(1f).padding(start = 4.dp),
                 )
-                if (pending.isNotEmpty() && section != 0) {
+                if (pending.isNotEmpty() && section != 1) {
                     Text(
                         "${pending.size} to approve",
                         color = HQ.Gold,
                         style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
-                            .clickable { haptics.tick(); section = 0 }
+                            .clickable { haptics.tick(); section = 1 }
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                     )
                 }
@@ -241,11 +247,109 @@ fun ParentScreen(
                 }
             }
             when (section) {
-                0 -> ApproveTab(vm, me, family, kids, rewards, pending, haptics) { section = it }
-                1 -> WalletsTab(vm, kids, pending, ledger, rewards, haptics)
-                2 -> RoutineTab(vm, tasks, haptics)
-                3 -> RewardsTab(vm, kids, rewards, ledger, haptics)
-                else -> FamilyTab(vm, me, family, members, haptics)
+                0 -> TodayTab(vm, kids, tasks, ledger, haptics)
+                1 -> ApproveTab(vm, me, family, kids, rewards, pending, haptics) { section = it }
+                2 -> WalletsTab(vm, kids, pending, ledger, rewards, haptics)
+                3 -> RoutineTab(vm, kids, tasks, haptics)
+                4 -> RewardsTab(vm, kids, rewards, ledger, haptics)
+                else -> FamilyTab(vm, me, family, haptics)
+            }
+        }
+    }
+}
+
+// ---------------- Today ----------------
+
+/**
+ * Every kid side by side: how far along each routine is right now, with every step listed.
+ * The quick look a parent wants before school.
+ */
+@Composable
+private fun TodayTab(vm: AppViewModel, kids: List<Member>, tasks: List<Task>, ledger: List<LedgerEntry>, haptics: Haptics) {
+    val today by vm.today.collectAsState()
+    val completions by vm.todayCompletions.collectAsState()
+    val online by vm.online.collectAsState()
+    var routine by rememberSaveable { mutableStateOf(Routine.nowRoutine(java.time.LocalTime.now().hour, 1)) }
+    Column(Modifier.fillMaxSize()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            Routines.all.forEach { r ->
+                FitText(
+                    Routines.emoji(r) + " " + Routines.shortLabel(r),
+                    MaterialTheme.typography.labelLarge,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    color = if (r == routine) HQ.Ground else HQ.TextPrimary,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(50))
+                        .background(if (r == routine) HQ.Violet else HQ.Surface)
+                        .clickable { haptics.tick(); routine = r }
+                        .padding(vertical = 10.dp),
+                )
+            }
+        }
+        FitText(
+            if (online) "✓ Synced live" else "Offline · changes will sync when you're back online",
+            MaterialTheme.typography.labelSmall,
+            color = if (online) HQ.Green else HQ.Gold,
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
+        )
+        if (kids.isEmpty()) {
+            EmptyNote("Add the kids from Menu → Family first.")
+            return@Column
+        }
+        Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            kids.forEach { kid ->
+                val color = HQ.profileColor(kid.colorIndex)
+                val mine = Routine.tasksFor(kid.id, tasks, routine)
+                val done = Routine.doneTaskIds(kid.id, today, completions)
+                val waiting = completions.filter { it.kidId == kid.id && it.status == CompletionStatus.PENDING }.map { it.taskId }.toSet()
+                val count = mine.count { it.id in done }
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(HQ.Surface)
+                        .border(1.dp, color.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
+                        .padding(10.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(kid.name, kid.avatar, color, size = 36.dp, ring = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            FitText(kid.name, MaterialTheme.typography.titleMedium)
+                            FitText("$count / ${mine.size} · ${Money.format(Money.balance(ledger, kid.id))}", MaterialTheme.typography.labelSmall, color = HQ.TextSecondary)
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    ProgressBar(if (mine.isEmpty()) 0f else count.toFloat() / mine.size, color, Modifier.fillMaxWidth().height(8.dp))
+                    Spacer(Modifier.height(8.dp))
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(mine, key = { it.id }) { t ->
+                            val isDone = t.id in done
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (isDone) color.copy(alpha = 0.15f) else HQ.SurfaceRaised)
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                            ) {
+                                Text(t.emoji, fontSize = 18.sp)
+                                Spacer(Modifier.width(6.dp))
+                                FitText(t.title, MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                Text(
+                                    when {
+                                        t.id in waiting -> "⏳"
+                                        isDone -> "✅"
+                                        else -> ""
+                                    },
+                                    fontSize = 14.sp,
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -275,10 +379,10 @@ private fun ApproveTab(
     }
     // The getting-started list, like Page Wallpaper's first-run steps. Disappears once all are done.
     val setup = listOf(
-        Triple("Add the kids", kids.isNotEmpty(), 4),
-        Triple("Set your parent PIN", me.pinHash != null, 4),
-        Triple("Set your town for the weather", family?.latitude != null, 4),
-        Triple("Pick rewards to save for", rewards.isNotEmpty(), 3),
+        Triple("Add the kids", kids.isNotEmpty(), 5),
+        Triple("Set your parent PIN", me.pinHash != null, 5),
+        Triple("Set your town for the weather", family?.latitude != null, 5),
+        Triple("Pick rewards to save for", rewards.isNotEmpty(), 4),
     )
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (setup.any { !it.second }) {
@@ -309,9 +413,11 @@ private fun ApproveTab(
         } else {
             item {
                 GlowButton("Approve all ${pending.size}", HQ.sweep(HQ.Green), haptics) {
-                    haptics.celebrate()
-                    party.huge("+${Money.format(pending.sumOf { it.cents })}")
-                    vm.approve(pending)
+                    val total = pending.sumOf { it.cents }
+                    vm.approve(pending) {
+                        haptics.celebrate()
+                        party.huge("+${Money.format(total)}")
+                    }
                 }
             }
             items(pending.sortedWith(compareBy({ it.date }, { it.kidId })), key = { it.id }) { c ->
@@ -337,7 +443,10 @@ private fun ApproveTab(
                     IconButton(onClick = { haptics.error(); vm.reject(c) }) {
                         Icon(Icons.Filled.Close, contentDescription = "Not done", tint = HQ.Red)
                     }
-                    IconButton(onClick = { haptics.success(); party.small(if (c.cents > 0) "+${Money.format(c.cents)}" else null); vm.approve(listOf(c)) }) {
+                    IconButton(onClick = {
+                        haptics.tap()
+                        vm.approve(listOf(c)) { haptics.success(); party.small(if (c.cents > 0) "+${Money.format(c.cents)}" else null) }
+                    }) {
                         Icon(Icons.Filled.Check, contentDescription = "Approve", tint = HQ.Green)
                     }
                 }
@@ -382,8 +491,19 @@ private fun WalletsTab(
     haptics: Haptics,
 ) {
     var entryFor by remember { mutableStateOf<Pair<Member, Boolean>?>(null) } // kid, isSpending
+    var historyFor by remember { mutableStateOf<Member?>(null) }
+    val context = LocalContext.current
+    val allMembers by vm.allMembers.collectAsState()
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (kids.isEmpty()) item { EmptyNote("Add the kids from Menu → Family first.") }
+        if (ledger.isNotEmpty()) {
+            item {
+                OutlinedButton(
+                    onClick = { haptics.tap(); shareHistory(context, ledger, allMembers.associate { it.id to it.name }) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Export money history (spreadsheet)") }
+            }
+        }
         items(kids, key = { it.id }) { kid ->
             val color = HQ.profileColor(kid.colorIndex)
             Panel(accent = color) {
@@ -402,14 +522,17 @@ private fun WalletsTab(
                     OutlinedButton(onClick = { haptics.tap(); entryFor = kid to true }, modifier = Modifier.weight(1f)) { Text("Spent") }
                     OutlinedButton(onClick = { haptics.tap(); entryFor = kid to false }, modifier = Modifier.weight(1f)) { Text("Bonus") }
                 }
-                val recent = ledger.filter { it.kidId == kid.id }.takeLast(3).reversed()
-                if (recent.isNotEmpty()) {
+                val history = Money.history(ledger, kid.id)
+                if (history.isNotEmpty()) {
                     Spacer(Modifier.height(10.dp))
-                    recent.forEach { e ->
+                    history.take(3).forEach { e ->
                         Row {
                             Text(e.reason, color = HQ.TextSecondary, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(Money.format(e.cents), color = if (e.cents < 0) HQ.Red else HQ.TextSecondary)
                         }
+                    }
+                    if (history.size > 3) {
+                        TextButton(onClick = { haptics.tick(); historyFor = kid }) { Text("See all ${history.size}") }
                     }
                 }
             }
@@ -417,10 +540,13 @@ private fun WalletsTab(
     }
 
     entryFor?.let { (kid, spending) ->
+        val balance = Money.balance(ledger, kid.id)
         LedgerDialog(
             title = if (spending) "${kid.name} spent money" else "Bonus for ${kid.name}",
             reasonHint = if (spending) "What for? (Five Below, park snack…)" else "What for?",
-            quickPicks = if (spending) rewards.sortedBy { it.cents } else emptyList(),
+            quickPicks = if (spending) rewards.filter { it.cents <= balance }.sortedBy { it.cents } else emptyList(),
+            // Spending can't take a wallet below zero.
+            limitCents = if (spending) balance else null,
             onDismiss = { entryFor = null },
         ) { cents, reason ->
             vm.addLedgerEntry(kid.id, if (spending) -cents else cents, reason)
@@ -428,6 +554,51 @@ private fun WalletsTab(
             entryFor = null
         }
     }
+    historyFor?.let { kid -> HistoryDialog(kid, Money.history(ledger, kid.id)) { historyFor = null } }
+}
+
+@Composable
+fun HistoryDialog(kid: Member, history: List<LedgerEntry>, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("${kid.name}'s money") },
+        text = {
+            LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(history, key = { it.id }) { e ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (e.cents < 0) "🛍️" else "⭐", fontSize = 20.sp)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(e.reason, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (e.at > 0) {
+                                Text(
+                                    java.time.Instant.ofEpochMilli(e.at).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                                        .format(java.time.format.DateTimeFormatter.ofPattern("EEE MMM d")),
+                                    color = HQ.TextSecondary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
+                        Text(Money.format(e.cents), color = if (e.cents < 0) HQ.Red else HQ.Green, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
+/** Writes the money history to a spreadsheet file and opens Android's share sheet (Drive, email…). */
+private fun shareHistory(context: android.content.Context, ledger: List<LedgerEntry>, names: Map<String, String>) {
+    val dir = java.io.File(context.cacheDir, "exports").apply { mkdirs() }
+    val file = java.io.File(dir, "family-hq-money-${java.time.LocalDate.now()}.csv")
+    file.writeText(io.github.dathaze20.familyhq.data.LedgerCsv.build(ledger, names))
+    val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
+    val send = android.content.Intent(android.content.Intent.ACTION_SEND)
+        .setType("text/csv")
+        .putExtra(android.content.Intent.EXTRA_STREAM, uri)
+        .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    context.startActivity(android.content.Intent.createChooser(send, "Save or send the money history"))
 }
 
 @Composable
@@ -435,6 +606,7 @@ private fun LedgerDialog(
     title: String,
     reasonHint: String,
     quickPicks: List<Reward>,
+    limitCents: Long? = null,
     onDismiss: () -> Unit,
     onSave: (Long, String) -> Unit,
 ) {
@@ -474,7 +646,10 @@ private fun LedgerDialog(
             }
         },
         confirmButton = {
-            TextButton(enabled = cents != null && cents > 0 && reason.isNotBlank(), onClick = { onSave(cents ?: 0, reason) }) { Text("Save") }
+            val tooMuch = limitCents != null && cents != null && cents > limitCents
+            TextButton(enabled = cents != null && cents > 0 && !tooMuch && reason.isNotBlank(), onClick = { onSave(cents ?: 0, reason) }) {
+                Text(if (tooMuch) "Only ${Money.format(limitCents ?: 0)} left" else "Save")
+            }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
@@ -483,7 +658,8 @@ private fun LedgerDialog(
 // ---------------- Routine ----------------
 
 @Composable
-private fun RoutineTab(vm: AppViewModel, tasks: List<Task>, haptics: Haptics) {
+private fun RoutineTab(vm: AppViewModel, kids: List<Member>, tasks: List<Task>, haptics: Haptics) {
+    var editing by remember { mutableStateOf<Task?>(null) }
     var routine by rememberSaveable { mutableStateOf(Routines.MORNING) }
     var adding by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Task?>(null) }
@@ -552,8 +728,11 @@ private fun RoutineTab(vm: AppViewModel, tasks: List<Task>, haptics: Haptics) {
                         if (thumb == null) Text("+", color = HQ.Cyan, fontWeight = FontWeight.Black, modifier = Modifier.align(Alignment.BottomEnd).padding(end = 3.dp))
                     }
                     Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
+                    Column(Modifier.weight(1f).clickable { haptics.tick(); editing = t }) {
                         FitText(t.title, MaterialTheme.typography.titleMedium)
+                        if (t.kidIds.isNotEmpty()) {
+                            FitText("Only " + kids.filter { it.id in t.kidIds }.joinToString { it.name }, MaterialTheme.typography.labelSmall, color = HQ.Violet)
+                        }
                         FitText(
                             listOfNotNull(
                                 if (t.cents > 0) Money.format(t.cents) else null,
@@ -588,6 +767,13 @@ private fun RoutineTab(vm: AppViewModel, tasks: List<Task>, haptics: Haptics) {
         }
     }
 
+    editing?.let { t ->
+        TaskDialog(free = routine == Routines.READY, kids = kids, initial = t, onDismiss = { editing = null }) { emoji, title, detail, cents, photo, forKids ->
+            vm.updateTask(t.id, emoji, title, detail, cents, photo, forKids)
+            haptics.success()
+            editing = null
+        }
+    }
     showExample?.let { t ->
         val img = remember(t.example) { t.example?.let { ProofCamera.decode(it) } }
         AlertDialog(
@@ -605,8 +791,8 @@ private fun RoutineTab(vm: AppViewModel, tasks: List<Task>, haptics: Haptics) {
         )
     }
     if (adding) {
-        TaskDialog(free = routine == Routines.READY, onDismiss = { adding = false }) { emoji, title, detail, cents, photo ->
-            vm.addTask(routine, emoji, title, detail, cents, photo)
+        TaskDialog(free = routine == Routines.READY, kids = kids, onDismiss = { adding = false }) { emoji, title, detail, cents, photo, forKids ->
+            vm.addTask(routine, emoji, title, detail, cents, photo, forKids)
             haptics.success()
             adding = false
         }
@@ -623,39 +809,76 @@ private fun RoutineTab(vm: AppViewModel, tasks: List<Task>, haptics: Haptics) {
 }
 
 @Composable
-private fun TaskDialog(free: Boolean, onDismiss: () -> Unit, onSave: (String, String, String, Long, Boolean) -> Unit) {
-    var emoji by remember { mutableStateOf("⭐") }
-    var title by remember { mutableStateOf("") }
-    var detail by remember { mutableStateOf("") }
-    var amount by remember { mutableStateOf(if (free) "0" else "0.25") }
-    var photo by remember { mutableStateOf(false) }
+private fun TaskDialog(
+    free: Boolean,
+    kids: List<Member>,
+    initial: Task? = null,
+    onDismiss: () -> Unit,
+    onSave: (String, String, String, Long, Boolean, List<String>) -> Unit,
+) {
+    var emoji by remember { mutableStateOf(initial?.emoji ?: "⭐") }
+    var title by remember { mutableStateOf(initial?.title ?: "") }
+    var detail by remember { mutableStateOf(initial?.detail ?: "") }
+    var amount by remember { mutableStateOf(initial?.let { Money.format(it.cents).removePrefix("$") } ?: if (free) "0" else "0.25") }
+    var photo by remember { mutableStateOf(initial?.needsPhoto ?: false) }
+    // Empty means every kid. Tapping names picks just those kids.
+    var forKids by remember { mutableStateOf(initial?.kidIds?.toSet() ?: emptySet()) }
     val cents = Money.parse(amount)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (free) "New checklist item" else "New step") },
+        title = { Text(if (initial != null) "Edit" else if (free) "New checklist item" else "New step") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(value = emoji, onValueChange = { emoji = it.take(4) }, label = { Text("Emoji") }, singleLine = true)
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(value = emoji, onValueChange = { emoji = it.take(4) }, label = { Text("Emoji") }, singleLine = true, modifier = Modifier.weight(1f))
+                    if (!free) {
+                        OutlinedTextField(
+                            value = amount, onValueChange = { amount = it.take(7) }, label = { Text("Earns") }, singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1.3f),
+                        )
+                    }
+                }
                 OutlinedTextField(
                     value = title, onValueChange = { title = it.take(40) }, label = { Text(if (free) "Item, like Library book" else "Step, like Feed the cat") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 )
                 if (!free) {
                     OutlinedTextField(value = detail, onValueChange = { detail = it.take(140) }, label = { Text("How to do it (read aloud)") })
-                    OutlinedTextField(
-                        value = amount, onValueChange = { amount = it.take(7) }, label = { Text("Earns") }, singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    )
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { photo = !photo }) {
                         Switch(checked = photo, onCheckedChange = { photo = it })
                         Spacer(Modifier.width(10.dp))
                         Text("Needs a photo to finish")
                     }
                 }
+                if (kids.size > 1) {
+                    Text("WHO DOES IT", style = MaterialTheme.typography.labelSmall, color = HQ.TextSecondary)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                        val everyone = forKids.isEmpty()
+                        Text(
+                            "Everyone",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (everyone) HQ.Ground else HQ.TextPrimary,
+                            modifier = Modifier.clip(RoundedCornerShape(50)).background(if (everyone) HQ.Violet else HQ.SurfaceRaised)
+                                .clickable { forKids = emptySet() }.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                        kids.forEach { k ->
+                            val on = k.id in forKids
+                            Text(
+                                k.name,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (on) HQ.Ground else HQ.TextPrimary,
+                                modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) HQ.profileColor(k.colorIndex) else HQ.SurfaceRaised)
+                                    .clickable { forKids = if (on) forKids - k.id else forKids + k.id }.padding(horizontal = 12.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
-            TextButton(enabled = title.isNotBlank() && cents != null, onClick = { onSave(emoji, title, detail, if (free) 0 else cents ?: 0, photo && !free) }) { Text("Add") }
+            TextButton(enabled = title.isNotBlank() && cents != null, onClick = {
+                onSave(emoji, title, detail, if (free) 0 else cents ?: 0, photo && !free, forKids.toList())
+            }) { Text(if (initial != null) "Save" else "Add") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
@@ -775,8 +998,14 @@ private fun NewRewardDialog(haptics: Haptics, onDismiss: () -> Unit, onSave: (St
 // ---------------- Family ----------------
 
 @Composable
-private fun FamilyTab(vm: AppViewModel, me: Member, family: Family?, members: List<Member>, haptics: Haptics) {
+private fun FamilyTab(vm: AppViewModel, me: Member, family: Family?, haptics: Haptics) {
     val activity = LocalContext.current as Activity
+    val everyone by vm.allMembers.collectAsState()
+    val members = everyone.filter { !it.archived }
+    val archived = everyone.filter { it.archived }
+    var removingParent by remember { mutableStateOf<Member?>(null) }
+    var archiving by remember { mutableStateOf<Member?>(null) }
+    var newCode by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Member?>(null) }
     var addingKid by remember { mutableStateOf(false) }
     var settingPin by remember { mutableStateOf(false) }
@@ -788,6 +1017,7 @@ private fun FamilyTab(vm: AppViewModel, me: Member, family: Family?, members: Li
                 Text("FAMILY CODE", style = MaterialTheme.typography.labelSmall, color = HQ.TextSecondary)
                 Text(family?.joinCode ?: "------", style = MaterialTheme.typography.displaySmall, color = HQ.Cyan, letterSpacing = 6.sp)
                 Text("The other parent signs in on their phone and enters this code to join.", color = HQ.TextSecondary)
+                TextButton(onClick = { haptics.tap(); newCode = true }) { Text("Make a new code") }
             }
         }
         item {
@@ -821,7 +1051,24 @@ private fun FamilyTab(vm: AppViewModel, me: Member, family: Family?, members: Li
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
+                if (m.role == Role.PARENT && m.id != me.id) {
+                    TextButton(onClick = { haptics.tick(); removingParent = m }) { Text("Remove", color = HQ.Red) }
+                }
                 IconButton(onClick = { haptics.tick(); editing = m }) { Icon(Icons.Filled.Edit, contentDescription = "Edit") }
+            }
+        }
+        if (archived.isNotEmpty()) {
+            item { Text("Removed profiles", style = MaterialTheme.typography.titleMedium, color = HQ.TextSecondary) }
+            items(archived, key = { "a" + it.id }) { m ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(HQ.Surface).padding(12.dp),
+                ) {
+                    Avatar(m.name, m.avatar, HQ.Outline, size = 40.dp, ring = 2.dp)
+                    Spacer(Modifier.width(12.dp))
+                    FitText("${m.name} · money kept", MaterialTheme.typography.titleMedium, color = HQ.TextSecondary, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { haptics.success(); vm.archiveMember(m.id, false) }) { Text("Restore") }
+                }
             }
         }
         item {
@@ -863,11 +1110,38 @@ private fun FamilyTab(vm: AppViewModel, me: Member, family: Family?, members: Li
             nextColor = m.colorIndex,
             haptics = haptics,
             onDismiss = { editing = null },
-            onDelete = if (m.role == Role.KID) ({ vm.deleteMember(m.id); editing = null }) else null,
+            onDelete = if (m.role == Role.KID) ({ archiving = m; editing = null }) else null,
         ) { name, color, avatar ->
             vm.updateMember(m.id, name, color, avatar)
             editing = null
         }
+    }
+    archiving?.let { m ->
+        AlertDialog(
+            onDismissRequest = { archiving = null },
+            title = { Text("Remove ${m.name}?") },
+            text = { Text("Their circle disappears, but their money and history are kept. You can restore them any time from Family.") },
+            confirmButton = { TextButton(onClick = { vm.archiveMember(m.id); archiving = null }) { Text("Remove", color = HQ.Red) } },
+            dismissButton = { TextButton(onClick = { archiving = null }) { Text("Keep") } },
+        )
+    }
+    removingParent?.let { m ->
+        AlertDialog(
+            onDismissRequest = { removingParent = null },
+            title = { Text("Remove ${m.name}'s access?") },
+            text = { Text("They won't see the family anymore on their phone, and the family code changes so it can't be reused.") },
+            confirmButton = { TextButton(onClick = { vm.removeParent(m.id); removingParent = null }) { Text("Remove", color = HQ.Red) } },
+            dismissButton = { TextButton(onClick = { removingParent = null }) { Text("Cancel") } },
+        )
+    }
+    if (newCode) {
+        AlertDialog(
+            onDismissRequest = { newCode = false },
+            title = { Text("Make a new family code?") },
+            text = { Text("The old code stops working right away. Parents already in the family stay in.") },
+            confirmButton = { TextButton(onClick = { vm.newJoinCode(); newCode = false }) { Text("New code") } },
+            dismissButton = { TextButton(onClick = { newCode = false }) { Text("Cancel") } },
+        )
     }
     if (settingPin) {
         PinPadDialog(
@@ -933,7 +1207,7 @@ private fun MemberDialog(
                     }
                 }
                 if (onDelete != null) {
-                    TextButton(onClick = onDelete) { Text("Remove this profile", color = HQ.Red) }
+                    TextButton(onClick = onDelete) { Text("Remove this profile (money is kept)", color = HQ.Red) }
                 }
             }
         },

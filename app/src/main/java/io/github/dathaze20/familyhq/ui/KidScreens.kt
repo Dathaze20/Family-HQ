@@ -16,6 +16,10 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -118,6 +122,7 @@ fun KidHomeScreen(
     val nextEvent = Calendar.upcoming(calendar, day, 1).firstOrNull()
 
     var answer by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var showHistory by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val listen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         val heard = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() ?: return@rememberLauncherForActivityResult
@@ -180,8 +185,8 @@ fun KidHomeScreen(
                 .border(1.dp, HQ.Green.copy(alpha = 0.45f), RoundedCornerShape(24.dp))
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
-            Column(Modifier.weight(1f)) {
-                FitText("MY MONEY", MaterialTheme.typography.labelSmall, color = HQ.TextSecondary)
+            Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable { haptics.tap(); showHistory = true }) {
+                FitText("MY MONEY ›", MaterialTheme.typography.labelSmall, color = HQ.TextSecondary)
                 CountUpMoney(balance, MaterialTheme.typography.displaySmall, HQ.Green)
                 if (waiting > 0) FitText("+${Money.format(waiting)} waiting", MaterialTheme.typography.labelLarge, color = HQ.Gold)
             }
@@ -260,11 +265,22 @@ fun KidHomeScreen(
         { m -> Tile("🎨", "Draw", null, HQ.Pink, haptics, m) { vm.go(Screen.Draw(here, parent = false)) } },
     )
     val grid: @Composable (Modifier, Int) -> Unit = { m, cols ->
-        Column(m.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            tiles.chunked(cols).forEach { row ->
-                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    row.forEach { tile -> tile(Modifier.weight(1f).fillMaxHeight()) }
-                    repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+        BoxWithConstraints(m.fillMaxWidth()) {
+            val rows = tiles.chunked(cols)
+            // Tiles fill the space; only if they'd get too small to tap do they scroll instead.
+            val fits = (maxHeight - 10.dp * (rows.size - 1)) / rows.size >= 76.dp
+            Column(
+                Modifier.fillMaxSize().then(if (fits) Modifier else Modifier.verticalScroll(rememberScrollState())),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                rows.forEach { row ->
+                    Row(
+                        (if (fits) Modifier.weight(1f) else Modifier.height(84.dp)).fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        row.forEach { tile -> tile(Modifier.weight(1f).fillMaxHeight()) }
+                        repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
                 }
             }
         }
@@ -294,6 +310,9 @@ fun KidHomeScreen(
         }
     }
 
+    if (showHistory) {
+        KidHistory(kid, Money.history(ledger, kid.id), color, speaker, haptics) { showHistory = false }
+    }
     answer?.let { (heard, reply) ->
         AlertDialog(
             onDismissRequest = { answer = null },
@@ -369,22 +388,25 @@ private fun StepByStep(
     var picked by remember { mutableStateOf<String?>(null) }
     val current = mine.firstOrNull { it.id == picked && it.id !in done } ?: Routine.nextTask(mine, done)
     val step = mine.indexOfFirst { it.id == current?.id }
-    var shooting by remember { mutableStateOf<Task?>(null) }
+    // Survives Android closing the app while the camera is open, so the photo isn't lost.
+    var shootingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var cameraTrouble by remember { mutableStateOf(false) }
     val party = LocalCelebrate.current
     // Done: a burst and the money floating up. The last step: the big one.
     fun cheer(t: Task) {
         val last = mine.count { it.id !in done } <= 1
         if (last) {
             haptics.celebrate()
-            party.huge(if (t.cents > 0) "+${Money.format(t.cents)}" else "🏆")
+            party.huge(if (t.cents > 0) "+${Money.format(t.cents)} ⏳" else "🏆")
         } else {
             haptics.success()
-            party.small(if (t.cents > 0) "+${Money.format(t.cents)}" else null)
+            // The hourglass: earned, waiting for Mom or Dad's OK.
+            party.small(if (t.cents > 0) "+${Money.format(t.cents)} ⏳" else null)
         }
     }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        val t = shooting
-        shooting = null
+        val t = mine.firstOrNull { it.id == shootingId }
+        shootingId = null
         if (ok && t != null) {
             val proof = ProofCamera.collect(context)
             if (proof != null) {
@@ -392,6 +414,7 @@ private fun StepByStep(
                 vm.markDone(kid.id, t, proof)
             } else {
                 haptics.error()
+                cameraTrouble = true
             }
         }
     }
@@ -444,15 +467,24 @@ private fun StepByStep(
             }
         }
 
+        if (cameraTrouble) {
+            AlertDialog(
+                onDismissRequest = { cameraTrouble = false },
+                title = { Text("📸 The photo didn't work") },
+                text = { Text("No problem. Hold the phone steady and try again. If it keeps happening, ask Mom or Dad.") },
+                confirmButton = { TextButton(onClick = { cameraTrouble = false }) { Text("Try again") } },
+            )
+        }
         when {
             current == null -> GlowButton("Back to my home", HQ.sweep(color), haptics) { vm.go(Screen.KidHome(kid.id)) }
             current.needsPhoto -> GlowButton("📸 Take a photo to finish", HQ.sweep(color), haptics, height = 72.dp) {
-                shooting = current
+                shootingId = current.id
                 try {
                     camera.launch(ProofCamera.newTarget(context))
                 } catch (_: ActivityNotFoundException) {
-                    shooting = null
+                    shootingId = null
                     haptics.error()
+                    cameraTrouble = true
                 }
             }
             else -> GlowButton("Done!", HQ.sweep(color), haptics, height = 72.dp) {
@@ -500,7 +532,7 @@ private fun TaskCard(task: Task, color: Color, number: Int, total: Int, speaker:
         FitText(task.title, MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center, maxLines = 2)
         if (task.detail.isNotBlank()) {
             Spacer(Modifier.height(6.dp))
-            FitText(task.detail, MaterialTheme.typography.bodyLarge, color = HQ.TextSecondary, textAlign = TextAlign.Center, maxLines = 3)
+            FitText(task.detail, MaterialTheme.typography.bodyLarge, color = HQ.TextSecondary, textAlign = TextAlign.Center, maxLines = 5)
         }
         Spacer(Modifier.height(14.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -597,4 +629,48 @@ private fun ReadyChecklist(
         }
         GlowButton("Back to my home", HQ.sweep(color), haptics) { vm.go(Screen.KidHome(kid.id)) }
     }
+}
+
+
+/** A kid's own money story: what they earned and spent, with pictures, newest first. */
+@Composable
+private fun KidHistory(kid: Member, history: List<LedgerEntry>, color: Color, speaker: Speaker, haptics: Haptics, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { FitText("${kid.name}'s money story", MaterialTheme.typography.titleLarge) },
+        text = {
+            if (history.isEmpty()) {
+                Text("Nothing yet. Finish a mission and your first money shows up here!")
+            } else {
+                androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(history.size) { i ->
+                        val e = history[i]
+                        val earned = e.cents >= 0
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (earned) HQ.Green.copy(alpha = 0.12f) else HQ.Pink.copy(alpha = 0.12f))
+                                .clickable {
+                                    haptics.tick()
+                                    speaker.say((if (earned) "You earned " else "You spent ") + Money.spoken(kotlin.math.abs(e.cents)) + " for " + e.reason)
+                                }
+                                .padding(10.dp),
+                        ) {
+                            Text(if (earned) "💰" else "🛍️", fontSize = 24.sp)
+                            Spacer(Modifier.width(10.dp))
+                            FitText(e.reason, MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                            Text(
+                                (if (earned) "+" else "") + Money.format(e.cents),
+                                color = if (earned) HQ.Green else HQ.Pink,
+                                fontWeight = FontWeight.Black,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close", color = color) } },
+    )
 }
