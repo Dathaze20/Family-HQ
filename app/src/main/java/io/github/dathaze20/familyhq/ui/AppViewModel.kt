@@ -224,7 +224,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The parent whose area is open, so shared rooms can lead back to it. */
-    fun currentParentId(): String = (_screen.value as? Screen.Parent)?.memberId ?: 
+    fun currentParentId(): String = (_screen.value as? Screen.Parent)?.memberId ?: ""
 
     // ---------- account ----------
 
