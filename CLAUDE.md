@@ -26,6 +26,9 @@ sideloaded for now.
 - Look: dark, bright neon accents, professional but kid-friendly, "feels like a 2027 app".
   Everything should fit on one screen without scrolling where possible; the owner runs a larger
   font size, so test layouts at about 1.2x font scale.
+- Layout: use `FitText` (ui/Feel.kt) for any label that could overflow, size emoji and circles
+  from `BoxWithConstraints`, and give wide screens their own arrangement. Celebrate wins with
+  `LocalCelebrate` (confetti plus floating money) and `Haptics.celebrate()`.
 - Parent area navigates with a menu at the top left (drawer), like the owner's other apps.
 - Outing/behavior mode: deliberately left out for now.
 - AR: later, not now.
