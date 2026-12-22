@@ -115,10 +115,11 @@ test('joining needs the current code, and a new code shuts out the old one', asy
   };
   await assertFails(join('WRONG1'));
   // Mom makes a new code; the old one stops working.
-  const b = mom().batch();
-  b.delete(mom().doc('joinCodes/ABC234'));
-  b.set(mom().doc('joinCodes/NEW456'), { familyId: 'f1' });
-  b.update(mom().doc('families/f1'), { joinCode: 'NEW456' });
+  const m = mom();
+  const b = m.batch();
+  b.delete(m.doc('joinCodes/ABC234'));
+  b.set(m.doc('joinCodes/NEW456'), { familyId: 'f1' });
+  b.update(m.doc('families/f1'), { joinCode: 'NEW456' });
   await assertSucceeds(b.commit());
   await assertFails(join('ABC234'));
   await assertSucceeds(join('NEW456'));
@@ -129,11 +130,12 @@ test('a parent can remove another parent', async () => {
     await ctx.firestore().doc('families/f1').update({ parentUids: ['mom', 'dad'] });
     await ctx.firestore().doc('families/f1/joins/dad').set({ code: 'ABC234' });
   });
-  const b = mom().batch();
-  b.update(mom().doc('families/f1'), { parentUids: firebase.firestore.FieldValue.arrayRemove('dad'), joinCode: 'NEW456' });
-  b.delete(mom().doc('families/f1/joins/dad'));
-  b.delete(mom().doc('joinCodes/ABC234'));
-  b.set(mom().doc('joinCodes/NEW456'), { familyId: 'f1' });
+  const m = mom();
+  const b = m.batch();
+  b.update(m.doc('families/f1'), { parentUids: firebase.firestore.FieldValue.arrayRemove('dad'), joinCode: 'NEW456' });
+  b.delete(m.doc('families/f1/joins/dad'));
+  b.delete(m.doc('joinCodes/ABC234'));
+  b.set(m.doc('joinCodes/NEW456'), { familyId: 'f1' });
   await assertSucceeds(b.commit());
   const dad = env.authenticatedContext('dad').firestore();
   await assertFails(dad.doc('families/f1').get());
