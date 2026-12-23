@@ -116,7 +116,7 @@ fun CalendarScreen(vm: AppViewModel, events: List<FamilyEvent>, today: String, b
     val day = LocalDate.parse(today)
     val phone by vm.phoneEvents.collectAsState()
     var month by remember { mutableStateOf(day.withDayOfMonth(1)) }
-    var selected by remember { mutableStateOf(day) }
+    var openDay by remember { mutableStateOf<LocalDate?>(null) }
     var adding by remember { mutableStateOf<LocalDate?>(null) }
     var removing by remember { mutableStateOf<FamilyEvent?>(null) }
     var phoneSetup by remember { mutableStateOf(false) }
@@ -158,60 +158,60 @@ fun CalendarScreen(vm: AppViewModel, events: List<FamilyEvent>, today: String, b
                 )
             }
         }
-        // The month as square days, like a wall calendar. Swipe to change months.
-        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val rows = Calendar.monthGrid(month).size
-            val cell = minOf(maxWidth / 7, (maxHeight * 0.66f) / rows)
-            Column(Modifier.fillMaxSize()) {
-                AnimatedContent(
-                    targetState = month,
-                    transitionSpec = {
-                        val forward = targetState > initialState
-                        (slideInHorizontally { if (forward) it else -it } + fadeIn()) togetherWith
-                            (slideOutHorizontally { if (forward) -it else it } + fadeOut())
-                    },
-                    label = "month",
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .pointerInput(Unit) {
-                            var dx = 0f
-                            detectHorizontalDragGestures(
-                                onDragStart = { dx = 0f },
-                                onHorizontalDrag = { _, amount -> dx += amount },
-                                onDragEnd = { if (dx < -120) go(1) else if (dx > 120) go(-1) },
-                            )
-                        },
-                ) { m ->
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                        Calendar.monthGrid(m).forEach { week ->
-                            Row {
-                                week.forEach { d ->
-                                    Box(Modifier.size(cell).padding(2.dp)) {
-                                        if (d != null) {
-                                            DayCell(d, Calendar.on(all, d), d == day, d == selected, haptics) { selected = d }
-                                        }
-                                    }
-                                }
+        // The month fills the screen top to bottom. Each day shows its picture and its words.
+        // Swipe to change months; tap a day for its card.
+        AnimatedContent(
+            targetState = month,
+            transitionSpec = {
+                val forward = targetState > initialState
+                (slideInHorizontally { if (forward) it else -it } + fadeIn()) togetherWith
+                    (slideOutHorizontally { if (forward) -it else it } + fadeOut())
+            },
+            label = "month",
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .pointerInput(Unit) {
+                    var dx = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { dx = 0f },
+                        onHorizontalDrag = { _, amount -> dx += amount },
+                        onDragEnd = { if (dx < -120) go(1) else if (dx > 120) go(-1) },
+                    )
+                },
+        ) { m ->
+            Column(Modifier.fillMaxSize().padding(bottom = 6.dp)) {
+                Calendar.monthGrid(m).forEach { week ->
+                    Row(Modifier.weight(1f).fillMaxWidth()) {
+                        week.forEach { d ->
+                            Box(Modifier.weight(1f).fillMaxHeight().padding(2.dp)) {
+                                if (d != null) DayCell(d, Calendar.on(all, d), d == day, haptics) { openDay = d }
                             }
                         }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                // The picked day (today to start), right under the month: see it without a tap.
-                DayPanel(
-                    d = selected,
-                    today = day,
-                    items = Calendar.on(all, selected),
-                    parent = parent,
-                    haptics = haptics,
-                    onAdd = { adding = selected },
-                    onRemove = { removing = it },
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                )
             }
         }
     }
 
+    openDay?.let { d ->
+        AlertDialog(
+            onDismissRequest = { openDay = null },
+            text = {
+                DayPanel(
+                    d = d,
+                    today = day,
+                    items = Calendar.on(all, d),
+                    parent = parent,
+                    haptics = haptics,
+                    onAdd = { openDay = null; adding = d },
+                    onRemove = { removing = it },
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
+                )
+            },
+            confirmButton = { TextButton(onClick = { openDay = null }) { Text("Close") } },
+        )
+    }
     adding?.let { start ->
         EventDialog(start, haptics, onDismiss = { adding = null }) { title, date, time, emoji, kind, until ->
             vm.addEvent(title, date, time, emoji, kind, until)
@@ -232,53 +232,67 @@ fun CalendarScreen(vm: AppViewModel, events: List<FamilyEvent>, today: String, b
 }
 
 @Composable
-private fun DayCell(d: LocalDate, items: List<FamilyEvent>, isToday: Boolean, isSelected: Boolean, haptics: Haptics, onOpen: () -> Unit) {
+private fun DayCell(d: LocalDate, items: List<FamilyEvent>, isToday: Boolean, haptics: Haptics, onOpen: () -> Unit) {
     val main = items.firstOrNull()
     val tint = main?.let { kindColor(it.kind) }
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
+    androidx.compose.foundation.layout.BoxWithConstraints(
+        Modifier
             .fillMaxSize()
             .clip(RoundedCornerShape(10.dp))
             .background(
                 when {
-                    isSelected -> HQ.Violet.copy(alpha = 0.35f)
                     isToday -> HQ.Cyan.copy(alpha = 0.22f)
                     tint != null -> tint.copy(alpha = 0.18f)
                     else -> HQ.Surface.copy(alpha = 0.55f)
                 },
             )
             .border(
-                if (isSelected || isToday) 2.dp else if (tint != null) 1.dp else 0.dp,
-                when {
-                    isSelected -> HQ.Violet
-                    isToday -> HQ.Cyan
-                    else -> tint?.copy(alpha = 0.7f) ?: Color.Transparent
-                },
+                if (isToday) 2.dp else if (tint != null) 1.dp else 0.dp,
+                if (isToday) HQ.Cyan else tint?.copy(alpha = 0.7f) ?: Color.Transparent,
                 RoundedCornerShape(10.dp),
             )
             .clickable { haptics.tick(); onOpen() }
-            .padding(horizontal = 2.dp, vertical = 2.dp),
+            .padding(horizontal = 2.dp, vertical = 3.dp),
     ) {
-        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-            val unit = maxWidth.value
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxSize()) {
-                Text(
-                    "${d.dayOfMonth}",
-                    fontWeight = if (isToday) FontWeight.Black else FontWeight.Bold,
-                    color = if (isToday) HQ.Cyan else HQ.TextPrimary,
-                    fontSize = (unit * 0.24f).coerceIn(11f, 18f).sp,
-                    lineHeight = (unit * 0.28f).coerceIn(12f, 20f).sp,
-                )
-                if (main != null) {
-                    // One big picture you can read at a glance, and a dot per extra event.
-                    Text(main.emoji, fontSize = (unit * 0.38f).coerceIn(14f, 30f).sp, lineHeight = (unit * 0.44f).coerceIn(16f, 34f).sp)
-                    if (items.size > 1) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            items.drop(1).take(3).forEach { e ->
-                                Box(Modifier.size(5.dp).clip(androidx.compose.foundation.shape.CircleShape).background(kindColor(e.kind)))
-                            }
-                        }
+        // Sized from the real cell: the picture from its width, how many names fit from its height.
+        val w = maxWidth.value
+        val h = maxHeight.value
+        val emojiSp = (w * 0.5f).coerceIn(14f, 30f)
+        val wordSp = (w * 0.17f).coerceIn(8.5f, 12f)
+        val roomForWords = h - 18f - emojiSp * 1.2f
+        val lines = (roomForWords / (wordSp * 1.25f)).toInt().coerceIn(0, 6)
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxSize()) {
+            Text(
+                "${d.dayOfMonth}",
+                fontWeight = if (isToday) FontWeight.Black else FontWeight.Bold,
+                color = if (isToday) HQ.Cyan else HQ.TextPrimary,
+                fontSize = 14.sp,
+                lineHeight = 16.sp,
+            )
+            if (main != null) {
+                Text(main.emoji, fontSize = emojiSp.sp, lineHeight = (emojiSp * 1.15f).sp)
+                if (lines > 0) {
+                    // The words: as many names as fit, each in its own color.
+                    var used = 0
+                    items.forEach { e ->
+                        val left = lines - used
+                        if (left <= 0) return@forEach
+                        val n = if (e == main) minOf(2, left) else 1
+                        Text(
+                            e.title,
+                            fontSize = wordSp.sp,
+                            lineHeight = (wordSp * 1.2f).sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (e == main) HQ.TextPrimary else kindColor(e.kind),
+                            textAlign = TextAlign.Center,
+                            maxLines = n,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        used += n
+                    }
+                    val hidden = items.size - items.size.coerceAtMost(lines)
+                    if (hidden > 0 && used >= lines) {
+                        Text("+$hidden", fontSize = wordSp.sp, color = HQ.TextSecondary)
                     }
                 }
             }
