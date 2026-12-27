@@ -118,6 +118,21 @@ fun KidHomeScreen(
     fun count(r: String) = list(r).let { l -> l.count { it.id in done } to l.size }
 
     val balance = Money.balance(ledger, kid.id)
+    // Nova cheers for a few seconds whenever money lands in the vault (a job approved and paid).
+    var cheering by remember(kid.id) { mutableStateOf(false) }
+    var lastBalance by remember(kid.id) { mutableStateOf(balance) }
+    androidx.compose.runtime.LaunchedEffect(balance) {
+        if (balance > lastBalance) {
+            lastBalance = balance
+            cheering = true
+            haptics.success()
+            kotlinx.coroutines.delay(5000)
+            cheering = false
+        } else {
+            lastBalance = balance
+            cheering = false
+        }
+    }
     val waiting = Routine.pendingCents(kid.id, pending)
     val goal = rewards.firstOrNull { it.id == kid.goalRewardId }
     val now = Routine.nowRoutine(LocalTime.now().hour, count(Routines.MORNING).let { it.second - it.first }, schoolDay)
@@ -183,8 +198,12 @@ fun KidHomeScreen(
             }
             // Nova: tap to hear what's next. The mic next to it is for asking questions.
             Nova(
-                if (novaGreeting() == NovaMood.SLEEP) NovaMood.SLEEP else if (waiting > 0) NovaMood.CHEER else NovaMood.WAVE,
-                52.dp,
+                when {
+                    cheering -> NovaMood.CHEER
+                    novaGreeting() == NovaMood.SLEEP -> NovaMood.SLEEP
+                    else -> NovaMood.WAVE
+                },
+                64.dp,
                 onTap = {
                     haptics.tap()
                     val nowList = list(now)
@@ -692,7 +711,7 @@ private fun TaskCard(
             if (task.needsPhoto) Text("  📸 Photo", color = HQ.Gold, fontWeight = FontWeight.Bold)
             Spacer(Modifier.width(10.dp))
             // Nova reads the step out loud; the speaker button plays Mom or Dad's voice note.
-            Nova(NovaMood.THINK, 48.dp, onTap = { haptics.tap(); speaker.say(task.title + ". " + task.detail) })
+            Nova(NovaMood.THINK, 64.dp, onTap = { haptics.tap(); speaker.say(task.title + ". " + task.detail) })
             ListenButton(task, color, speaker, haptics)
         }
     }
@@ -701,7 +720,7 @@ private fun TaskCard(
 @Composable
 private fun MissionComplete(color: Color, routine: String, emojiSp: Float) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Nova(NovaMood.CHEER, (emojiSp * 1.8f).dp)
+        Nova(NovaMood.CHEER, (emojiSp * 2.6f).dp)
         Spacer(Modifier.height(12.dp))
         Text(if (routine == Routines.JOBS) "All jobs done!" else "Mission complete!", style = MaterialTheme.typography.headlineMedium, color = color)
         Spacer(Modifier.height(8.dp))

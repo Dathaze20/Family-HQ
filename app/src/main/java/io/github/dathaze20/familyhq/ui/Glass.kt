@@ -1,6 +1,15 @@
 package io.github.dathaze20.familyhq.ui
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.launch
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -104,28 +113,65 @@ enum class NovaMood { WAVE, CHEER, THINK, SLEEP }
 /** Nova sleeps at night and waves hello the rest of the day. */
 fun novaGreeting(hour: Int = LocalTime.now().hour): NovaMood = if (hour >= 20 || hour < 6) NovaMood.SLEEP else NovaMood.WAVE
 
+/** Width over height of Nova's picture: all four poses share one frame, feet on the same line. */
+const val NOVA_ASPECT = 0.642f
+
 /**
- * Nova, the family's glass robot buddy. Floats gently, changes pose with a soft fade, and does
- * whatever [onTap] says (usually reads something out loud). A friend, not a pet: no points, no feeding.
+ * Nova, the family's glass robot buddy, head to feet. [height] is the whole body. Every pose moves
+ * so you can see it: waving sways, cheering jumps, thinking tilts, sleeping breathes slowly. Each
+ * change of pose pops in, and a tap makes Nova hop. A friend, not a pet: no points, no feeding.
  */
 @Composable
-fun Nova(mood: NovaMood, size: Dp, modifier: Modifier = Modifier, onTap: (() -> Unit)? = null) {
-    val bob by rememberInfiniteTransition(label = "nova").animateFloat(
-        0f, 1f, infiniteRepeatable(tween(if (mood == NovaMood.SLEEP) 2600 else 1500), RepeatMode.Reverse), label = "novaBob",
-    )
-    val lift = size.value * 0.06f
+fun Nova(mood: NovaMood, height: Dp, modifier: Modifier = Modifier, onTap: (() -> Unit)? = null) {
+    val t = rememberInfiniteTransition(label = "nova")
+    val period = when (mood) {
+        NovaMood.CHEER -> 420
+        NovaMood.WAVE -> 700
+        NovaMood.THINK -> 1600
+        NovaMood.SLEEP -> 2600
+    }
+    val beat by t.animateFloat(0f, 1f, infiniteRepeatable(tween(period, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "novaBeat")
+    val pop = remember { Animatable(1f) }
+    val hop = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(mood) {
+        pop.snapTo(0.8f)
+        pop.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = 380f))
+    }
     Box(
         modifier
-            .size(size)
-            .graphicsLayer { translationY = -bob * lift * density }
+            .height(height)
+            .width(height * NOVA_ASPECT)
+            .graphicsLayer {
+                // Everything turns and squashes around the feet, like a real little robot.
+                transformOrigin = TransformOrigin(0.5f, 1f)
+                val h = size.height
+                val wave = beat * 2f - 1f
+                when (mood) {
+                    NovaMood.WAVE -> { rotationZ = wave * 5f; translationY = -beat * h * 0.03f }
+                    NovaMood.CHEER -> { translationY = -beat * h * 0.10f; scaleY = 0.94f + beat * 0.08f; scaleX = 1.04f - beat * 0.06f }
+                    NovaMood.THINK -> { rotationZ = wave * 3.5f; translationY = -beat * h * 0.015f }
+                    NovaMood.SLEEP -> { scaleY = 0.975f + beat * 0.04f; rotationZ = -2f }
+                }
+                translationY += hop.value * h * 0.12f
+                scaleX *= pop.value
+                scaleY *= pop.value
+            }
             .then(
                 if (onTap != null) {
-                    Modifier.clickable(remember { MutableInteractionSource() }, indication = null) { onTap() }
+                    Modifier.clickable(remember { MutableInteractionSource() }, indication = null) {
+                        scope.launch {
+                            hop.snapTo(0f)
+                            hop.animateTo(-1f, tween(140))
+                            hop.animateTo(0f, spring(dampingRatio = 0.35f, stiffness = 500f))
+                        }
+                        onTap()
+                    }
                 } else {
                     Modifier
                 },
             ),
-        contentAlignment = Alignment.Center,
+        contentAlignment = Alignment.BottomCenter,
     ) {
         Crossfade(mood, label = "novaMood") { m ->
             Image(
@@ -138,7 +184,8 @@ fun Nova(mood: NovaMood, size: Dp, modifier: Modifier = Modifier, onTap: (() -> 
                     },
                 ),
                 contentDescription = "Nova the robot",
-                modifier = Modifier.size(size),
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
             )
         }
     }
@@ -146,9 +193,9 @@ fun Nova(mood: NovaMood, size: Dp, modifier: Modifier = Modifier, onTap: (() -> 
 
 /** Nova plus a white speech bubble. */
 @Composable
-fun NovaSays(mood: NovaMood, text: String, size: Dp, modifier: Modifier = Modifier, onTap: (() -> Unit)? = null) {
+fun NovaSays(mood: NovaMood, text: String, height: Dp, modifier: Modifier = Modifier, onTap: (() -> Unit)? = null) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
-        Nova(mood, size, onTap = onTap)
+        Nova(mood, height, onTap = onTap)
         Spacer(Modifier.width(8.dp))
         Box(
             Modifier

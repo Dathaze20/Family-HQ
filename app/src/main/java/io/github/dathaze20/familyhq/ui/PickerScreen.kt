@@ -130,10 +130,15 @@ fun PickerScreen(
                     TeamGoalBar(teamGoal, teamProgress, haptics, compact = short) { showGoal = true }
                 }
                 Spacer(Modifier.height(4.dp))
-                if (short) {
+                // Nova stands head to feet above the circles and takes about a third of the room
+                // that's left, so big text or a small phone shrinks Nova before anything scrolls.
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val novaH = minOf(maxHeight * 0.36f, 220.dp)
+                Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (short || novaH < 96.dp) {
                     FitText(greeting() + ". Who's here?", MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center, maxLines = 2)
                 } else {
-                    NovaSays(novaGreeting(), greeting() + "! Who's here?", 76.dp, onTap = { haptics.tap() })
+                    NovaSays(novaGreeting(), greeting() + "! Who's here?", novaH, onTap = { haptics.tap() })
                 }
                 // Everyone always fits on one screen: the circles shrink to fit the space instead
                 // of scrolling or hiding behind the edge.
@@ -156,6 +161,8 @@ fun PickerScreen(
                     ) {
                         ordered.forEach { m -> ProfileCircle(m, fit, haptics) { pick(m) } }
                     }
+                }
+                }
                 }
                 if (members.none { it.role == Role.KID }) {
                     Spacer(Modifier.height(16.dp))
