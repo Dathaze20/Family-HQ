@@ -121,10 +121,16 @@ fun KidHomeScreen(
     // Nova cheers for a few seconds whenever money lands in the vault (a job approved and paid).
     var cheering by remember(kid.id) { mutableStateOf(false) }
     var payday by remember(kid.id) { mutableStateOf(0) }
-    var lastBalance by remember(kid.id) { mutableStateOf(balance) }
+    // The last balance this kid saw, kept on the phone, so money approved while they were away
+    // still rains in the next time they open their screen.
+    val seenPrefs = LocalContext.current.getSharedPreferences("family_hq_seen", android.content.Context.MODE_PRIVATE)
+    var lastBalance by remember(kid.id) { mutableStateOf(seenPrefs.getLong("bal_" + kid.id, balance)) }
     androidx.compose.runtime.LaunchedEffect(balance) {
+        // The money list arrives a moment after the screen opens; wait for it before comparing.
+        if (ledger.isEmpty()) return@LaunchedEffect
         if (balance > lastBalance) {
             lastBalance = balance
+            seenPrefs.edit().putLong("bal_" + kid.id, balance).apply()
             payday++
             cheering = true
             haptics.success()
@@ -132,6 +138,7 @@ fun KidHomeScreen(
             cheering = false
         } else {
             lastBalance = balance
+            seenPrefs.edit().putLong("bal_" + kid.id, balance).apply()
             cheering = false
         }
     }
