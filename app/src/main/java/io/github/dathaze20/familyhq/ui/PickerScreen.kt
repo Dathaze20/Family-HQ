@@ -63,6 +63,7 @@ fun PickerScreen(
 ) {
     var pinFor by remember { mutableStateOf<Member?>(null) }
     val familyEvents by vm.events.collectAsState()
+    var showGoal by remember { mutableStateOf(false) }
     // A parent with no PIN must make one before the parent area opens, so kids can't wander in.
     var newPinFor by remember { mutableStateOf<Member?>(null) }
     var newPinFirst by remember { mutableStateOf<String?>(null) }
@@ -120,6 +121,12 @@ fun PickerScreen(
                     Spacer(Modifier.height(10.dp))
                     FitText(familyName.uppercase(), MaterialTheme.typography.labelSmall, color = HQ.TextSecondary)
                 }
+                val (teamGoal, teamProgress) = rememberTeamGoal(vm)
+                GoalReachedCheer(teamProgress?.reached == true, haptics)
+                if (teamGoal != null) {
+                    Spacer(Modifier.height(8.dp))
+                    TeamGoalBar(teamGoal, teamProgress, haptics, compact = short) { showGoal = true }
+                }
                 Spacer(Modifier.height(4.dp))
                 FitText(greeting() + ". Who's here?", MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center, maxLines = 2)
                 // Everyone always fits on one screen: the circles shrink to fit the space instead
@@ -160,6 +167,10 @@ fun PickerScreen(
         }
     }
 
+    if (showGoal) {
+        val (g, p) = rememberTeamGoal(vm)
+        TeamGoalDialog(vm, g, p, members, null, haptics) { showGoal = false }
+    }
     pinFor?.let { m ->
         PinPadDialog(
             title = "${m.name}'s PIN",

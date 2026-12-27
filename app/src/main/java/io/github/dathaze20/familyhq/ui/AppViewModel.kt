@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -145,6 +146,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val kitchen: StateFlow<List<KitchenItem>> = perFamily(emptyList()) { r, f -> r.kitchen(f) }
     val grocery: StateFlow<List<GroceryItem>> = perFamily(emptyList()) { r, f -> r.grocery(f) }
     val strokes: StateFlow<List<Stroke>> = perFamily(emptyList()) { r, f -> r.strokes(f) }
+    /** Check-offs and parents' jobs since the family goal started; empty when there's no goal. */
+    val goalCompletions: StateFlow<List<Completion>> = family.map { it?.goal?.start }.distinctUntilChanged()
+        .flatMapLatest { start ->
+            val f = familyId.value
+            if (start.isNullOrEmpty() || f.isNullOrEmpty() || repo == null) flowOf(emptyList()) else repo.completionsSince(f, start)
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val teamwork: StateFlow<List<io.github.dathaze20.familyhq.data.TeamworkEntry>> = family.map { it?.goal?.start }.distinctUntilChanged()
+        .flatMapLatest { start ->
+            val f = familyId.value
+            if (start.isNullOrEmpty() || f.isNullOrEmpty() || repo == null) flowOf(emptyList()) else repo.teamwork(f, start)
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val cheers: StateFlow<List<io.github.dathaze20.familyhq.data.Cheer>> = perFamily(emptyList()) { r, f -> r.cheers(f) }
+
+    fun setGoal(goal: io.github.dathaze20.familyhq.data.TeamGoal?) = familyWork { r, f -> r.setGoal(f, goal) }
+
+    fun addTeamwork(by: String, title: String, emoji: String) = familyWork { r, f ->
+        refreshDay()
+        r.addTeamwork(f, by, title, emoji, _today.value)
+    }
+
+    fun sendCheer(from: String, to: String, emoji: String) = familyWork { r, f -> r.sendCheer(f, from, to, emoji) }
+
+    fun markCheersSeen(ids: List<String>) = familyWork { r, f -> r.markCheersSeen(f, ids) }
+
     val drawings: StateFlow<List<io.github.dathaze20.familyhq.data.Drawing>> = perFamily(emptyList()) { r, f -> r.drawings(f) }
 
     // ---------- the phone's own calendar ----------

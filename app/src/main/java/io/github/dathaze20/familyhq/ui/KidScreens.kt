@@ -56,6 +56,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -128,6 +129,12 @@ fun KidHomeScreen(
     var showHistory by remember { mutableStateOf(false) }
     var pickingLook by remember { mutableStateOf(false) }
     val homeParty = LocalCelebrate.current
+    var showGoal by remember { mutableStateOf(false) }
+    val (teamGoal, teamProgress) = rememberTeamGoal(vm)
+    val allMembers by vm.members.collectAsState()
+    val cheers by vm.cheers.collectAsState()
+    CheerCatcher(vm, kid, cheers, allMembers, haptics)
+    GoalReachedCheer(teamProgress?.reached == true, haptics)
     val context = LocalContext.current
     val listen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         val heard = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() ?: return@rememberLauncherForActivityResult
@@ -313,6 +320,7 @@ fun KidHomeScreen(
                     DayBanner(day, offReason, Modifier.align(Alignment.CenterHorizontally), events)
                     wallet(Modifier)
                     nowCard()
+                    TeamGoalBar(teamGoal, teamProgress, haptics, compact = true) { showGoal = true }
                 }
                 grid(Modifier.weight(1.1f).fillMaxHeight(), 3)
             }
@@ -322,11 +330,13 @@ fun KidHomeScreen(
                 if (tall || offReason != null) DayBanner(day, offReason, Modifier.align(Alignment.CenterHorizontally), events)
                 wallet(Modifier)
                 nowCard()
+                TeamGoalBar(teamGoal, teamProgress, haptics, compact = true) { showGoal = true }
                 grid(Modifier.weight(1f), 3)
             }
         }
     }
 
+    if (showGoal) TeamGoalDialog(vm, teamGoal, teamProgress, allMembers, kid, haptics) { showGoal = false }
     if (pickingLook) {
         AlertDialog(
             onDismissRequest = { pickingLook = false },

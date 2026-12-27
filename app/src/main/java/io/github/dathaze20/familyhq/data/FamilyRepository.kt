@@ -50,8 +50,31 @@ class FamilyRepository(
             place = d.getString("place"),
             latitude = d.getDouble("latitude"),
             longitude = d.getDouble("longitude"),
+            goal = (d.get("goal") as? Map<*, *>)?.let { g ->
+                val title = g["title"] as? String ?: return@let null
+                TeamGoal(
+                    title = title,
+                    emoji = g["emoji"] as? String ?: "🎯",
+                    target = (g["target"] as? Number)?.toInt() ?: 0,
+                    start = g["start"] as? String ?: "",
+                )
+            },
         )
     }
+
+    /** Check-offs since a day, for the family goal. One range filter, so no extra index needed. */
+    fun completionsSince(fid: String, date: String): Flow<List<Completion>> =
+        queryFlow(family(fid).collection("completions").whereGreaterThanOrEqualTo("date", date), ::toCompletion)
+
+    fun teamwork(fid: String, since: String): Flow<List<TeamworkEntry>> =
+        queryFlow(family(fid).collection("teamwork").whereGreaterThanOrEqualTo("date", since)) { d ->
+            TeamworkEntry(d.id, d.getString("by") ?: "", d.getString("title") ?: "", d.getString("emoji") ?: "⭐", d.getString("date") ?: "")
+        }
+
+    fun cheers(fid: String): Flow<List<Cheer>> =
+        queryFlow(family(fid).collection("cheers").whereEqualTo("seen", false)) { d ->
+            Cheer(d.id, d.getString("from") ?: "", d.getString("to") ?: "", d.getString("emoji") ?: "🙌", false)
+        }
 
     fun members(fid: String): Flow<List<Member>> = queryFlow(family(fid).collection("members")) { d ->
         Member(
@@ -440,6 +463,33 @@ class FamilyRepository(
             batch.update(family(fid), "seeded", FieldValue.arrayUnion(KITCHEN))
             batch.commit().await()
         }
+    }
+
+    // ---------- family goal, teamwork, high-fives ----------
+
+    suspend fun setGoal(fid: String, goal: TeamGoal?) {
+        family(fid).update(
+            "goal",
+            goal?.let { mapOf("title" to it.title, "emoji" to it.emoji, "target" to it.target, "start" to it.start) },
+        ).await()
+    }
+
+    suspend fun addTeamwork(fid: String, by: String, title: String, emoji: String, date: String) {
+        family(fid).collection("teamwork").document().set(
+            mapOf("by" to by, "title" to title, "emoji" to emoji, "date" to date, "at" to FieldValue.serverTimestamp()),
+        ).await()
+    }
+
+    suspend fun sendCheer(fid: String, from: String, to: String, emoji: String) {
+        family(fid).collection("cheers").document().set(
+            mapOf("from" to from, "to" to to, "emoji" to emoji, "seen" to false, "at" to FieldValue.serverTimestamp()),
+        ).await()
+    }
+
+    suspend fun markCheersSeen(fid: String, ids: List<String>) {
+        val batch = db.batch()
+        ids.forEach { batch.update(family(fid).collection("cheers").document(it), "seen", true) }
+        batch.commit().await()
     }
 
     // ---------- weather place ----------

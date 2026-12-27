@@ -134,6 +134,8 @@ fun ParentScreen(
     haptics: Haptics,
 ) {
     var section by rememberSaveable { mutableIntStateOf(if (pending.isNotEmpty()) 1 else 0) }
+    val cheers by vm.cheers.collectAsState()
+    CheerCatcher(vm, me, cheers, members, haptics)
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     BackHandler {
@@ -250,7 +252,7 @@ fun ParentScreen(
                 }
             }
             when (section) {
-                0 -> TodayTab(vm, kids, tasks, ledger, haptics)
+                0 -> TodayTab(vm, me, members, kids, tasks, ledger, haptics)
                 1 -> ApproveTab(vm, me, family, kids, rewards, pending, haptics) { section = it }
                 2 -> WalletsTab(vm, kids, pending, ledger, rewards, haptics)
                 3 -> RoutineTab(vm, kids, tasks, haptics)
@@ -268,7 +270,10 @@ fun ParentScreen(
  * The quick look a parent wants before school.
  */
 @Composable
-private fun TodayTab(vm: AppViewModel, kids: List<Member>, tasks: List<Task>, ledger: List<LedgerEntry>, haptics: Haptics) {
+private fun TodayTab(vm: AppViewModel, me: Member, members: List<Member>, kids: List<Member>, tasks: List<Task>, ledger: List<LedgerEntry>, haptics: Haptics) {
+    var showGoal by remember { mutableStateOf(false) }
+    val (teamGoal, teamProgress) = rememberTeamGoal(vm)
+    if (showGoal) TeamGoalDialog(vm, teamGoal, teamProgress, members, me, haptics) { showGoal = false }
     val today by vm.today.collectAsState()
     val completions by vm.todayCompletions.collectAsState()
     val online by vm.online.collectAsState()
@@ -276,6 +281,12 @@ private fun TodayTab(vm: AppViewModel, kids: List<Member>, tasks: List<Task>, le
     val events by vm.events.collectAsState()
     var routine by rememberSaveable { mutableStateOf(Routine.nowRoutine(java.time.LocalTime.now().hour, 1, schoolDay)) }
     Column(Modifier.fillMaxSize()) {
+        // The family goal first: parents log their own jobs here so it isn't only the kids' work.
+        if (teamGoal != null) {
+            TeamGoalBar(teamGoal, teamProgress, haptics, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), compact = true) { showGoal = true }
+        } else {
+            TextButton(onClick = { haptics.tap(); showGoal = true }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("🎯 Set a family goal (pizza night, movie night…)") }
+        }
         RoutineChips(routine, haptics, Modifier.padding(horizontal = 12.dp)) { routine = it }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp)) {
             Column(Modifier.weight(1f)) {

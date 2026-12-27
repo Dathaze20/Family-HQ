@@ -19,6 +19,8 @@ data class Family(
     val place: String? = null,
     val latitude: Double? = null,
     val longitude: Double? = null,
+    /** The goal the whole family is working toward together, if one is set. */
+    val goal: TeamGoal? = null,
 )
 
 data class Member(
@@ -252,4 +254,73 @@ object Eraser {
         val ey = py2 - cy
         return kotlin.math.sqrt(ex * ex + ey * ey)
     }
+}
+
+
+/** Something the whole family earns together, like pizza night: every finished job counts, parents' too. */
+data class TeamGoal(
+    val title: String,
+    val emoji: String,
+    /** How many jobs it takes. */
+    val target: Int,
+    /** yyyy-MM-dd: jobs from this day on count. */
+    val start: String,
+)
+
+/** A house job a parent did (cooked dinner, laundry), so the family goal isn't only kids' work. */
+data class TeamworkEntry(
+    val id: String,
+    val by: String,
+    val title: String,
+    val emoji: String,
+    /** yyyy-MM-dd */
+    val date: String,
+)
+
+/** A high-five or heart from one family member to another, shown when they next open their screen. */
+data class Cheer(
+    val id: String,
+    val from: String,
+    val to: String,
+    val emoji: String,
+    val seen: Boolean,
+)
+
+object Teamwork {
+    data class Progress(val done: Int, val target: Int, val byMember: Map<String, Int>) {
+        val fraction get() = if (target <= 0) 0f else (done.toFloat() / target).coerceAtMost(1f)
+        val reached get() = target > 0 && done >= target
+        val left get() = (target - done).coerceAtLeast(0)
+    }
+
+    /**
+     * Kids' approved paid steps and parents' house jobs since the goal started, and who did how
+     * many. Free checklist ticks (Ready to Go, Fun) don't count: they're not jobs.
+     */
+    fun progress(goal: TeamGoal, completions: List<Completion>, jobs: List<TeamworkEntry>): Progress {
+        val kidJobs = completions.filter { it.status == CompletionStatus.APPROVED && it.cents > 0 && it.date >= goal.start }
+        val parentJobs = jobs.filter { it.date >= goal.start }
+        val by = (kidJobs.map { it.kidId } + parentJobs.map { it.by }).groupingBy { it }.eachCount()
+        return Progress(kidJobs.size + parentJobs.size, goal.target, by)
+    }
+
+    /** Quick picks for parents. */
+    val parentJobs = listOf(
+        "🍳" to "Cooked a meal",
+        "🧺" to "Did laundry",
+        "🍽️" to "Did the dishes",
+        "🛒" to "Grocery run",
+        "🧹" to "Cleaned up",
+        "🚗" to "School drop-off",
+        "📚" to "Homework help",
+        "🛁" to "Bath time",
+    )
+
+    val goalIdeas = listOf(
+        Triple("🍕", "Pizza night", 30),
+        Triple("🎬", "Movie night", 25),
+        Triple("🏞️", "Park day", 40),
+        Triple("🍦", "Ice cream trip", 20),
+        Triple("🎳", "Bowling", 50),
+    )
 }
