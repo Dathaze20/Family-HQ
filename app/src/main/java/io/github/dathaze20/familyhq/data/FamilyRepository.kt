@@ -317,7 +317,14 @@ class FamilyRepository(
 
     /** Puts back the signed-in parent's own circle if it went missing (their money rules stay as they were). */
     suspend fun restoreParent(fid: String, uid: String, name: String, order: Int) {
-        family(fid).collection("members").document(uid).set(memberMap(name, Role.PARENT, 1, null, order)).await()
+        val ref = family(fid).collection("members").document(uid)
+        if (ref.get().await().exists()) {
+            // Their circle is there but hidden or marked wrong: make it a visible parent again,
+            // keeping their name, picture and PIN.
+            ref.update(mapOf("role" to "parent", "archived" to false)).await()
+        } else {
+            ref.set(memberMap(name, Role.PARENT, 1, null, order)).await()
+        }
     }
 
     private fun memberMap(name: String, role: Role, colorIndex: Int, avatar: String?, order: Int) = mapOf(

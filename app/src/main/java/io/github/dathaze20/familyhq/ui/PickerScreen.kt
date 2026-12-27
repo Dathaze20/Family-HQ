@@ -170,7 +170,9 @@ fun PickerScreen(
                 val myUid by vm.uid.collectAsState()
                 val everyone by vm.allMembers.collectAsState()
                 val fam by vm.family.collectAsState()
-                if (myUid != null && everyone.isNotEmpty() && fam?.parentUids?.contains(myUid) == true && everyone.none { it.id == myUid }) {
+                val myCircle = everyone.firstOrNull { it.id == myUid }
+                val missing = myCircle == null || myCircle.archived || myCircle.role != Role.PARENT
+                if (myUid != null && everyone.isNotEmpty() && fam?.parentUids?.contains(myUid) == true && (missing || members.none { it.role == Role.PARENT })) {
                     Spacer(Modifier.height(8.dp))
                     GlowButton("👋 I'm a parent: bring back my circle", HQ.sweep(HQ.Pink), haptics, height = 56.dp) {
                         vm.restoreMyCircle()
