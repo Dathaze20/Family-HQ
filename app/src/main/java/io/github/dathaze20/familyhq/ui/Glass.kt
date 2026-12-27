@@ -114,7 +114,7 @@ enum class NovaMood { WAVE, CHEER, THINK, SLEEP }
 fun novaGreeting(hour: Int = LocalTime.now().hour): NovaMood = if (hour >= 20 || hour < 6) NovaMood.SLEEP else NovaMood.WAVE
 
 /** Width over height of Nova's picture: all four poses share one frame, feet on the same line. */
-const val NOVA_ASPECT = 0.642f
+const val NOVA_ASPECT = 0.586f
 
 /**
  * Nova, the family's glass robot buddy, head to feet. [height] is the whole body. Every pose moves
