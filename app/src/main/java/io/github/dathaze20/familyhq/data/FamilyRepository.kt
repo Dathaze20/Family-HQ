@@ -315,6 +315,11 @@ class FamilyRepository(
         batch.commit().await()
     }
 
+    /** Puts back the signed-in parent's own circle if it went missing (their money rules stay as they were). */
+    suspend fun restoreParent(fid: String, uid: String, name: String, order: Int) {
+        family(fid).collection("members").document(uid).set(memberMap(name, Role.PARENT, 1, null, order)).await()
+    }
+
     private fun memberMap(name: String, role: Role, colorIndex: Int, avatar: String?, order: Int) = mapOf(
         "name" to name,
         "role" to if (role == Role.PARENT) "parent" else "kid",

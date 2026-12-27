@@ -165,6 +165,17 @@ fun PickerScreen(
                 }
                 }
                 }
+                // Signed in as a parent of this family but no circle of their own: offer to put it back,
+                // or nobody could get into the parent area at all.
+                val myUid by vm.uid.collectAsState()
+                val everyone by vm.allMembers.collectAsState()
+                val fam by vm.family.collectAsState()
+                if (myUid != null && everyone.isNotEmpty() && fam?.parentUids?.contains(myUid) == true && everyone.none { it.id == myUid }) {
+                    Spacer(Modifier.height(8.dp))
+                    GlowButton("👋 I'm a parent: bring back my circle", HQ.sweep(HQ.Pink), haptics, height = 56.dp) {
+                        vm.restoreMyCircle()
+                    }
+                }
                 if (members.none { it.role == Role.KID }) {
                     Spacer(Modifier.height(16.dp))
                     FitText("Tap your circle, then Menu → Family to add the kids.", MaterialTheme.typography.bodyMedium, color = HQ.TextSecondary, textAlign = TextAlign.Center, maxLines = 2)

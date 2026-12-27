@@ -323,6 +323,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         r.addMember(f, name.trim(), Role.PARENT, colorIndex, avatar, members.value.size, title)
     }
 
+    /** The signed-in parent has no circle on the home screen: make theirs again. */
+    fun restoreMyCircle() = familyWork { r, f ->
+        val u = _uid.value ?: return@familyWork
+        r.restoreParent(f, u, myName(), allMembers.value.size)
+    }
+
     fun setTitle(id: String, title: String) = familyWork { r, f -> r.setTitle(f, id, title) }
 
     fun addKid(name: String, colorIndex: Int, avatar: String?) = familyWork { r, f ->
