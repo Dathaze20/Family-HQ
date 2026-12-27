@@ -241,7 +241,7 @@ private fun ListRow(text: String, tag: String?, color: androidx.compose.ui.graph
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(HQ.Surface)
+            .background(HQ.Glass)
             .clickable { haptics.tick(); onToggle() }
             .padding(horizontal = 6.dp),
     ) {

@@ -65,12 +65,19 @@ fun AppRoot(vm: AppViewModel) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(HQ.Ground)
+            .background(HQ.Sky)
             .background(
                 Brush.radialGradient(
-                    listOf(HQ.Violet.copy(alpha = 0.22f), Color.Transparent),
+                    listOf(HQ.Violet.copy(alpha = 0.30f), Color.Transparent),
                     center = Offset(0f, 0f),
                     radius = 1400f,
+                ),
+            )
+            .background(
+                Brush.radialGradient(
+                    listOf(HQ.Cyan.copy(alpha = 0.12f), Color.Transparent),
+                    center = Offset(1400f, 2200f),
+                    radius = 1300f,
                 ),
             ),
     ) {

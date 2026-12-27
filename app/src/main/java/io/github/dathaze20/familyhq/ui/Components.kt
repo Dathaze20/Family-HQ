@@ -70,7 +70,7 @@ fun Panel(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
-            .background(HQ.Surface)
+            .background(HQ.Glass)
             .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(24.dp))
             .padding(20.dp),
         content = content,

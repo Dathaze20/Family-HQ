@@ -31,13 +31,17 @@ import java.io.ByteArrayOutputStream
 
 /** The round profile picture, ringed in the member's color. Falls back to their initial. */
 @Composable
-fun Avatar(name: String, avatar: String?, color: Color, size: Dp, ring: Dp = 4.dp) {
+fun Avatar(name: String, avatar: String?, color: Color, size: Dp, ring: Dp = 4.dp, holo: Boolean = false) {
     val emoji = avatar?.removePrefix(EMOJI_PREFIX)?.takeIf { avatar.startsWith(EMOJI_PREFIX) }
     val image: ImageBitmap? = remember(avatar) { avatar?.takeIf { emoji == null }?.let(::decodeAvatar) }
     Box(
         modifier = Modifier
             .size(size)
-            .border(ring, color, CircleShape)
+            .then(
+                // Holographic ring: the person's color sweeping into white light and back.
+                if (holo) Modifier.border(ring, androidx.compose.ui.graphics.Brush.sweepGradient(listOf(color, Color.White.copy(alpha = 0.85f), color, HQ.Violet, color)), CircleShape)
+                else Modifier.border(ring, color, CircleShape),
+            )
             .padding(ring + 3.dp)
             .clip(CircleShape)
             .background(color.copy(alpha = 0.22f)),

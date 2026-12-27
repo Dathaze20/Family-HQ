@@ -25,6 +25,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -128,7 +130,11 @@ fun PickerScreen(
                     TeamGoalBar(teamGoal, teamProgress, haptics, compact = short) { showGoal = true }
                 }
                 Spacer(Modifier.height(4.dp))
-                FitText(greeting() + ". Who's here?", MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center, maxLines = 2)
+                if (short) {
+                    FitText(greeting() + ". Who's here?", MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center, maxLines = 2)
+                } else {
+                    NovaSays(novaGreeting(), greeting() + "! Who's here?", 76.dp, onTap = { haptics.tap() })
+                }
                 // Everyone always fits on one screen: the circles shrink to fit the space instead
                 // of scrolling or hiding behind the edge.
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -221,6 +227,15 @@ fun PickerScreen(
 @Composable
 private fun ProfileCircle(m: Member, size: Dp, haptics: Haptics, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
+    // Everyone floats a little, each on their own beat, over a pad of light in their color.
+    val float by androidx.compose.animation.core.rememberInfiniteTransition(label = "float").animateFloat(
+        0f, 1f,
+        androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(1700 + (m.colorIndex.mod(4)) * 230),
+            androidx.compose.animation.core.RepeatMode.Reverse,
+        ),
+        label = "floatY",
+    )
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.92f else 1f, spring(dampingRatio = 0.45f), label = "circle")
     Column(
@@ -238,15 +253,17 @@ private fun ProfileCircle(m: Member, size: Dp, haptics: Haptics, onClick: () -> 
         Box(
             Modifier
                 .size(size + 12.dp)
+                .graphicsLayer { translationY = -float * 6.dp.toPx() }
                 .background(androidx.compose.ui.graphics.Brush.radialGradient(listOf(c.copy(alpha = 0.45f), androidx.compose.ui.graphics.Color.Transparent))),
             contentAlignment = Alignment.Center,
         ) {
-            Avatar(m.name, m.avatar, c, size = size, ring = if (size < 80.dp) 3.dp else 4.dp)
+            Avatar(m.name, m.avatar, c, size = size, ring = if (size < 80.dp) 3.dp else 4.dp, holo = true)
             if (m.role == Role.PARENT) {
                 Text("🔒", fontSize = (size.value * 0.18f).coerceAtLeast(12f).sp, modifier = Modifier.align(Alignment.BottomEnd))
             }
         }
-        Spacer(Modifier.height(4.dp))
+        HoverPad(c, size * 0.8f)
+        Spacer(Modifier.height(2.dp))
         FitText(m.name, MaterialTheme.typography.titleMedium, color = c)
         if (m.role == Role.PARENT) {
             FitText(m.title.ifBlank { "Parent" }, MaterialTheme.typography.labelSmall, color = HQ.TextSecondary)

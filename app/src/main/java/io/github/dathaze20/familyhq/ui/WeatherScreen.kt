@@ -129,7 +129,7 @@ fun WeatherScreen(vm: AppViewModel, weather: Weather?, family: Family?, back: Sc
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(20.dp))
-                        .background(HQ.Surface)
+                        .background(HQ.Glass)
                         .border(1.dp, skyColor.copy(alpha = 0.7f), RoundedCornerShape(20.dp))
                         .padding(vertical = 14.dp, horizontal = 6.dp),
                 ) {

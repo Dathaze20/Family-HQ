@@ -193,7 +193,7 @@ fun GoalBoardScreen(
                     Column(
                         Modifier
                             .clip(RoundedCornerShape(22.dp))
-                            .background(HQ.Surface)
+                            .background(HQ.Glass)
                             .border(if (isGoal) 2.dp else 1.dp, if (isGoal) HQ.Gold else HQ.Outline, RoundedCornerShape(22.dp))
                             .clickable { haptics.tap(); open = r }
                             .padding(12.dp),

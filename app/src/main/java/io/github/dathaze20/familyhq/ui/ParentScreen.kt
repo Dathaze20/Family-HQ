@@ -316,7 +316,7 @@ private fun TodayTab(vm: AppViewModel, me: Member, members: List<Member>, kids: 
                         .weight(1f)
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(20.dp))
-                        .background(HQ.Surface)
+                        .background(HQ.Glass)
                         .border(1.dp, color.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
                         .padding(10.dp),
                 ) {
@@ -433,7 +433,7 @@ private fun ApproveTab(
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(18.dp))
-                        .background(HQ.Surface)
+                        .background(HQ.Glass)
                         .padding(12.dp),
                 ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -700,7 +700,7 @@ private fun RoutineTab(vm: AppViewModel, kids: List<Member>, tasks: List<Task>, 
             items(list, key = { it.id }) { t ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(HQ.Surface).padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(HQ.Glass).padding(horizontal = 12.dp, vertical = 8.dp),
                 ) {
                     // The example picture, or the emoji with a + to add one.
                     val thumb = remember(t.example) { t.example?.let { ProofCamera.decode(it) } }
@@ -916,7 +916,7 @@ private fun RewardsTab(vm: AppViewModel, kids: List<Member>, rewards: List<Rewar
         items(rewards.sortedBy { it.cents }, key = { it.id }) { r ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(HQ.Surface).padding(10.dp),
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(HQ.Glass).padding(10.dp),
             ) {
                 RewardPicture(r, 52.dp, 12.dp)
                 Spacer(Modifier.width(12.dp))
@@ -1056,7 +1056,7 @@ private fun FamilyTab(vm: AppViewModel, me: Member, family: Family?, haptics: Ha
         items(members.sortedWith(compareBy({ it.role != Role.KID }, { it.order })), key = { it.id }) { m ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(HQ.Surface).padding(12.dp),
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(HQ.Glass).padding(12.dp),
             ) {
                 Avatar(m.name, m.avatar, HQ.profileColor(m.colorIndex), size = 48.dp, ring = 3.dp)
                 Spacer(Modifier.width(12.dp))
@@ -1079,7 +1079,7 @@ private fun FamilyTab(vm: AppViewModel, me: Member, family: Family?, haptics: Ha
             items(archived, key = { "a" + it.id }) { m ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(HQ.Surface).padding(12.dp),
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(HQ.Glass).padding(12.dp),
                 ) {
                     Avatar(m.name, m.avatar, HQ.Outline, size = 40.dp, ring = 2.dp)
                     Spacer(Modifier.width(12.dp))

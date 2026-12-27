@@ -90,8 +90,9 @@ fun Tile(
         modifier = modifier
             .scale(scale)
             .clip(RoundedCornerShape(22.dp))
-            .background(if (glow) accent.copy(alpha = 0.16f) else HQ.Surface)
-            .border(if (glow) 2.dp else 1.dp, accent.copy(alpha = if (glow) pulse else 0.35f), RoundedCornerShape(22.dp))
+            .background(HQ.Glass)
+            .background(if (glow) accent.copy(alpha = 0.14f) else Color.Transparent)
+            .border(if (glow) 2.dp else 1.dp, accent.copy(alpha = if (glow) pulse else 0.4f), RoundedCornerShape(22.dp))
             .clickable(interactionSource = interaction, indication = null) { haptics.tap(); onClick() }
             .padding(horizontal = 6.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
@@ -99,7 +100,8 @@ fun Tile(
         val h = maxHeight.value
         val emojiSp = (h * if (status != null) 0.36f else 0.44f).coerceIn(16f, 44f)
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Text(emoji, fontSize = emojiSp.sp, lineHeight = (emojiSp * 1.1f).sp)
+            // Glass pictures read a touch bigger than emoji at the same size.
+            GlassOrEmoji(emoji, (emojiSp * if (GlassArt.of(emoji) != null) 1.3f else 1.15f).dp)
             FitText(label, MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
             if (status != null) FitText(status, MaterialTheme.typography.labelSmall, color = accent, textAlign = TextAlign.Center)
         }

@@ -181,6 +181,19 @@ fun KidHomeScreen(
                 FitText(greeting() + ",", MaterialTheme.typography.bodySmall, color = HQ.TextSecondary)
                 FitText(kid.name, MaterialTheme.typography.titleLarge)
             }
+            // Nova: tap to hear what's next. The mic next to it is for asking questions.
+            Nova(
+                if (novaGreeting() == NovaMood.SLEEP) NovaMood.SLEEP else if (waiting > 0) NovaMood.CHEER else NovaMood.WAVE,
+                52.dp,
+                onTap = {
+                    haptics.tap()
+                    val nowList = list(now)
+                    val next = Routine.nextTask(nowList, done)
+                    speaker.say(
+                        if (next != null) "Hi ${kid.name}! Next up: ${next.title}." else "Hi ${kid.name}! You're all done. Great job!",
+                    )
+                },
+            )
             IconButton(
                 onClick = askVoice,
                 modifier = Modifier.clip(CircleShape).background(color.copy(alpha = 0.18f)),
@@ -196,13 +209,14 @@ fun KidHomeScreen(
             modifier = m
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(24.dp))
-                .background(HQ.Surface)
-                .border(1.dp, HQ.Green.copy(alpha = 0.45f), RoundedCornerShape(24.dp))
+                .background(HQ.Glass)
+                .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(HQ.Cyan.copy(alpha = 0.16f), HQ.Violet.copy(alpha = 0.16f))))
+                .border(1.dp, HQ.Cyan.copy(alpha = 0.55f), RoundedCornerShape(24.dp))
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable { haptics.tap(); showHistory = true }) {
-                FitText("MY MONEY ›", MaterialTheme.typography.labelSmall, color = HQ.TextSecondary)
-                CountUpMoney(balance, MaterialTheme.typography.displaySmall, HQ.Green)
+                FitText("MY VAULT ›", MaterialTheme.typography.labelSmall, color = HQ.Cyan)
+                CountUpMoney(balance, MaterialTheme.typography.displaySmall.copy(fontFamily = HQ.Space), HQ.TextPrimary)
                 if (waiting > 0) FitText("+${Money.format(waiting)} waiting", MaterialTheme.typography.labelLarge, color = HQ.Gold)
             }
             Spacer(Modifier.width(10.dp))
@@ -241,7 +255,7 @@ fun KidHomeScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(24.dp))
-                .background(HQ.Surface)
+                .background(HQ.Glass)
                 .border(if (unfinished) 2.dp else 1.dp, color.copy(alpha = if (unfinished) breathe else 0.5f), RoundedCornerShape(24.dp))
                 .clickable { haptics.tap(); vm.go(Screen.Mission(kid.id, now)) }
                 .padding(12.dp),
@@ -283,7 +297,7 @@ fun KidHomeScreen(
         { m -> Tile("💪", "Jobs", if (jobsLeft > 0) "+${Money.format(jobsLeft)}" else "Done", HQ.Green, haptics, m) { vm.go(Screen.Mission(kid.id, Routines.JOBS)) } },
         { m -> Tile("🎒", "Ready", "$rD/$rT", HQ.Cyan, haptics, m, glow = now == Routines.READY && rD < rT) { vm.go(Screen.Mission(kid.id, Routines.READY)) } },
         { m -> Tile("🗓️", "Calendar", nextEvent?.let { Calendar.whenLabel(it.date, day) }, HQ.Violet, haptics, m) { vm.go(Screen.Calendar(here, parent = false)) } },
-        { m -> Tile(weather?.emoji ?: "🌤️", "Weather", weather?.feel, HQ.Cyan, haptics, m) { vm.go(Screen.Weather(here)) } },
+        { m -> Tile("🌤️", "Weather", weather?.feel, HQ.Cyan, haptics, m) { vm.go(Screen.Weather(here)) } },
         { m -> Tile("🎯", "Goals", goal?.let { "${(Goals.progress(balance, it) * 100).toInt()}%" }, HQ.Gold, haptics, m) { vm.go(Screen.Goals(kid.id)) } },
         { m -> Tile("🧊", "Fridge", null, HQ.Orange, haptics, m) { vm.go(Screen.Kitchen(here, parent = false)) } },
         { m -> Tile("🎨", "Draw", null, HQ.Pink, haptics, m) { vm.go(Screen.Draw(here, parent = false)) } },
@@ -585,9 +599,19 @@ private fun StepByStep(
                     cameraTrouble = true
                 }
             }
-            else -> GlowButton("Done!", HQ.sweep(color), haptics, height = 72.dp) {
-                cheer(current)
-                vm.markDone(kid.id, current)
+            else -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Skip ahead without swiping, or finish this one.
+                if (left > 1) {
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = { haptics.tick(); nextUndone(current) },
+                        modifier = Modifier.weight(1f).height(72.dp),
+                        shape = RoundedCornerShape(20.dp),
+                    ) { Text("Next ›", color = HQ.TextPrimary, fontWeight = FontWeight.Bold) }
+                }
+                GlowButton("I'm done!", HQ.sweep(color), haptics, Modifier.weight(1.8f), height = 72.dp) {
+                    cheer(current)
+                    vm.markDone(kid.id, current)
+                }
             }
         }
     }
@@ -654,7 +678,7 @@ private fun TaskCard(
                 )
             }
         } else {
-            Text(task.emoji, fontSize = emojiSp.sp, lineHeight = (emojiSp * 1.1f).sp)
+            GlassOrEmoji(task.emoji, (emojiSp * 1.4f).dp)
         }
         Spacer(Modifier.height(10.dp))
         FitText(task.title, MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center, maxLines = 2)
@@ -666,7 +690,9 @@ private fun TaskCard(
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (task.cents > 0) Text("Earns ${Money.format(task.cents)}", color = HQ.Green, fontWeight = FontWeight.Bold)
             if (task.needsPhoto) Text("  📸 Photo", color = HQ.Gold, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.width(14.dp))
+            Spacer(Modifier.width(10.dp))
+            // Nova reads the step out loud; the speaker button plays Mom or Dad's voice note.
+            Nova(NovaMood.THINK, 48.dp, onTap = { haptics.tap(); speaker.say(task.title + ". " + task.detail) })
             ListenButton(task, color, speaker, haptics)
         }
     }
@@ -675,7 +701,7 @@ private fun TaskCard(
 @Composable
 private fun MissionComplete(color: Color, routine: String, emojiSp: Float) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("🏆", fontSize = (emojiSp * 1.2f).sp, lineHeight = (emojiSp * 1.3f).sp)
+        Nova(NovaMood.CHEER, (emojiSp * 1.8f).dp)
         Spacer(Modifier.height(12.dp))
         Text(if (routine == Routines.JOBS) "All jobs done!" else "Mission complete!", style = MaterialTheme.typography.headlineMedium, color = color)
         Spacer(Modifier.height(8.dp))

@@ -116,7 +116,7 @@ fun FamilySetupScreen(vm: AppViewModel, haptics: Haptics, busy: Boolean) {
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
-                .background(HQ.Surface)
+                .background(HQ.Glass)
                 .padding(4.dp),
         ) {
             listOf("New family" to false, "Join a family" to true).forEach { (label, isJoin) ->

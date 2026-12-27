@@ -354,7 +354,7 @@ private fun GalleryView(vm: AppViewModel, drawings: List<Drawing>, parent: Boole
                     Column(
                         Modifier
                             .clip(RoundedCornerShape(18.dp))
-                            .background(HQ.Surface)
+                            .background(HQ.Glass)
                             .border(1.dp, c.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
                             .clickable { haptics.tap(); open = d }
                             .padding(8.dp),
