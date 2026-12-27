@@ -133,7 +133,7 @@ fun PickerScreen(
                 // Nova stands head to feet above the circles and takes about a third of the room
                 // that's left, so big text or a small phone shrinks Nova before anything scrolls.
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                val novaH = minOf(maxHeight * 0.36f, 220.dp)
+                val novaH = minOf(maxHeight * 0.42f, 280.dp)
                 Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (short || novaH < 96.dp) {
                     FitText(greeting() + ". Who's here?", MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center, maxLines = 2)
@@ -148,8 +148,9 @@ fun PickerScreen(
                     val rows = (n + cols - 1) / cols
                     val labelRoom = 56.dp
                     val gap = if (short) 10.dp else 18.dp
+                    // Fewer people, bigger circles: two people get room to shine.
                     val fit = minOf(
-                        116.dp,
+                        if (n <= 2) 160.dp else if (n <= 4) 124.dp else 104.dp,
                         (maxWidth - gap * (cols - 1)) / cols - 16.dp,
                         (maxHeight - gap * (rows - 1)) / rows - labelRoom,
                     ).coerceAtLeast(44.dp)

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -211,11 +212,48 @@ fun NovaSays(mood: NovaMood, text: String, height: Dp, modifier: Modifier = Modi
 /** The soft light pad a floating thing hovers over. */
 @Composable
 fun HoverPad(color: Color, width: Dp, modifier: Modifier = Modifier) {
-    Box(
-        modifier
-            .width(width)
-            .height(10.dp)
-            .background(Brush.radialGradient(listOf(color.copy(alpha = 0.75f), Color.Transparent))),
-    )
+    // A round glow squashed flat into an oval, so it reads as light on the floor, not a dot.
+    Box(modifier.width(width).height(12.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .requiredSize(width)
+                .graphicsLayer { scaleY = 12.dp.toPx() / size.height }
+                .background(Brush.radialGradient(listOf(color.copy(alpha = 0.85f), color.copy(alpha = 0.25f), Color.Transparent))),
+        )
+    }
 }
 
+
+/**
+ * Coins falling into the vault. Each new [trigger] value drops a fresh shower of a dozen coins,
+ * staggered, that fade as they land. Draws nothing until the first payday.
+ */
+@Composable
+fun CoinRain(trigger: Int, modifier: Modifier = Modifier) {
+    if (trigger == 0) return
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
+        val w = maxWidth
+        val h = maxHeight
+        val coins = remember(trigger) { List(12) { i -> Triple((i * 37 % 100) / 100f, i * 70L, 0.8f + (i * 13 % 5) / 10f) } }
+        coins.forEach { (x, delayMs, scale) ->
+            val fall = remember(trigger) { Animatable(0f) }
+            LaunchedEffect(trigger) {
+                kotlinx.coroutines.delay(delayMs)
+                fall.animateTo(1f, tween(900, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
+            }
+            if (fall.value in 0.001f..0.999f) {
+                Text(
+                    "🪙",
+                    fontSize = (22 * scale).sp,
+                    modifier = Modifier
+                        .graphicsLayer {
+                            translationX = (w * (0.1f + x * 0.8f)).toPx()
+                            translationY = (-40.dp + (h - 10.dp) * fall.value).toPx()
+                            alpha = if (fall.value > 0.8f) (1f - fall.value) * 5f else 1f
+                            rotationZ = fall.value * 360f * (if (x > 0.5f) 1 else -1)
+                        },
+                )
+            }
+        }
+    }
+}

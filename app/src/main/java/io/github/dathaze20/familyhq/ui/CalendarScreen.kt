@@ -158,7 +158,19 @@ fun CalendarScreen(vm: AppViewModel, events: List<FamilyEvent>, today: String, b
                 )
             }
         }
-        // The month fills the screen top to bottom. Each day shows its picture and its words.
+        // Kids get the two days that matter most as big readable cards. The month below is
+        // pictures only for them, so nothing gets cut off; tap a day for its card.
+        if (!parent) {
+            Row(Modifier.fillMaxWidth().weight(0.36f).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DayCard("TODAY", day, Calendar.on(all, day), HQ.Cyan, haptics, Modifier.weight(1f).fillMaxHeight()) { openDay = day }
+                val tmr = day.plusDays(1)
+                DayCard(
+                    "TOMORROW · " + tmr.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US).uppercase(),
+                    tmr, Calendar.on(all, tmr), HQ.Violet, haptics, Modifier.weight(1f).fillMaxHeight(),
+                ) { openDay = tmr }
+            }
+        }
+        // The month fills the rest of the screen. Each day shows its picture (and, for parents, its words).
         // Swipe to change months; tap a day for its card.
         AnimatedContent(
             targetState = month,
@@ -185,7 +197,7 @@ fun CalendarScreen(vm: AppViewModel, events: List<FamilyEvent>, today: String, b
                     Row(Modifier.weight(1f).fillMaxWidth()) {
                         week.forEach { d ->
                             Box(Modifier.weight(1f).fillMaxHeight().padding(2.dp)) {
-                                if (d != null) DayCell(d, Calendar.on(all, d), d == day, haptics) { openDay = d }
+                                if (d != null) DayCell(d, Calendar.on(all, d), d == day, haptics, words = parent) { openDay = d }
                             }
                         }
                     }
@@ -232,7 +244,7 @@ fun CalendarScreen(vm: AppViewModel, events: List<FamilyEvent>, today: String, b
 }
 
 @Composable
-private fun DayCell(d: LocalDate, items: List<FamilyEvent>, isToday: Boolean, haptics: Haptics, onOpen: () -> Unit) {
+private fun DayCell(d: LocalDate, items: List<FamilyEvent>, isToday: Boolean, haptics: Haptics, words: Boolean = true, onOpen: () -> Unit) {
     val main = items.firstOrNull()
     val tint = main?.let { kindColor(it.kind) }
     androidx.compose.foundation.layout.BoxWithConstraints(
@@ -269,7 +281,12 @@ private fun DayCell(d: LocalDate, items: List<FamilyEvent>, isToday: Boolean, ha
                 fontSize = 14.sp,
                 lineHeight = 16.sp,
             )
-            if (main != null) {
+            if (main != null && !words) {
+                // Pictures only: up to two, as big as the cell allows.
+                val pics = items.take(if (h > w * 1.6f) 2 else 1)
+                val pic = minOf(w * 0.72f, (h - 20f) / pics.size).coerceAtLeast(14f)
+                pics.forEach { e -> GlassOrEmoji(e.emoji, pic.dp) }
+            } else if (main != null) {
                 Text(main.emoji, fontSize = emojiSp.sp, lineHeight = (emojiSp * 1.15f).sp)
                 if (lines > 0) {
                     // The words: as many names as fit, each in its own color.
@@ -509,4 +526,35 @@ private fun EventDialog(start: LocalDate, haptics: Haptics, onDismiss: () -> Uni
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+
+/** A big Today or Tomorrow card for kids: up to three things, each with its picture and plain words. */
+@Composable
+private fun DayCard(label: String, d: LocalDate, items: List<FamilyEvent>, accent: Color, haptics: Haptics, modifier: Modifier, onOpen: () -> Unit) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(HQ.Glass)
+            .background(accent.copy(alpha = 0.10f))
+            .border(1.5.dp, accent.copy(alpha = 0.6f), RoundedCornerShape(20.dp))
+            .clickable { haptics.tap(); onOpen() }
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        FitText(label, MaterialTheme.typography.labelSmall, color = accent)
+        if (items.isEmpty()) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                FitText(if (d.dayOfWeek.value >= 6) "Weekend!" else "Regular day", MaterialTheme.typography.titleMedium, color = HQ.TextSecondary)
+            }
+        } else {
+            items.take(3).forEach { e ->
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    GlassOrEmoji(e.emoji, 30.dp)
+                    Spacer(Modifier.width(6.dp))
+                    FitText(e.title, MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), maxLines = 2, modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
 }

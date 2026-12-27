@@ -120,10 +120,12 @@ fun KidHomeScreen(
     val balance = Money.balance(ledger, kid.id)
     // Nova cheers for a few seconds whenever money lands in the vault (a job approved and paid).
     var cheering by remember(kid.id) { mutableStateOf(false) }
+    var payday by remember(kid.id) { mutableStateOf(0) }
     var lastBalance by remember(kid.id) { mutableStateOf(balance) }
     androidx.compose.runtime.LaunchedEffect(balance) {
         if (balance > lastBalance) {
             lastBalance = balance
+            payday++
             cheering = true
             haptics.success()
             kotlinx.coroutines.delay(5000)
@@ -223,9 +225,10 @@ fun KidHomeScreen(
     }
 
     val wallet: @Composable (Modifier) -> Unit = { m ->
+        Box(m.fillMaxWidth()) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = m
+            modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(24.dp))
                 .background(HQ.Glass)
@@ -235,7 +238,8 @@ fun KidHomeScreen(
         ) {
             Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable { haptics.tap(); showHistory = true }) {
                 FitText("MY VAULT ›", MaterialTheme.typography.labelSmall, color = HQ.Cyan)
-                CountUpMoney(balance, MaterialTheme.typography.displaySmall.copy(fontFamily = HQ.Space), HQ.TextPrimary)
+                // Plain bold digits: the space font draws 0 like Ø, and kids are learning money.
+                CountUpMoney(balance, MaterialTheme.typography.displaySmall.copy(fontFamily = HQ.Body, fontWeight = FontWeight.Black), HQ.TextPrimary)
                 if (waiting > 0) FitText("+${Money.format(waiting)} waiting", MaterialTheme.typography.labelLarge, color = HQ.Gold)
             }
             Spacer(Modifier.width(10.dp))
@@ -259,6 +263,9 @@ fun KidHomeScreen(
                     FitText(if (need == 0L) "You can get it!" else "${Money.format(need)} to go", MaterialTheme.typography.labelLarge, color = HQ.Gold)
                 }
             }
+        }
+        // Payday: coins rain into the vault while the money counts up.
+        CoinRain(payday, Modifier.matchParentSize())
         }
     }
 
