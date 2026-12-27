@@ -286,16 +286,16 @@ fun KidHomeScreen(
     // No school: the afternoon slot becomes fun ideas instead of more chores.
     val secondTile: @Composable (Modifier) -> Unit = { m ->
         if (schoolDay) {
-            Tile("📚", "Afternoon", "$aD/$aT", color, haptics, m, glow = now == Routines.AFTERNOON && aD < aT) { vm.go(Screen.Mission(kid.id, Routines.AFTERNOON)) }
+            Tile("🎒", "Afternoon", "$aD/$aT", color, haptics, m, glow = now == Routines.AFTERNOON && aD < aT) { vm.go(Screen.Mission(kid.id, Routines.AFTERNOON)) }
         } else {
-            Tile("🎉", "Fun", if (fD > 0) "$fD done" else "$fT ideas", HQ.Pink, haptics, m, glow = now == Routines.FUN) { vm.go(Screen.Mission(kid.id, Routines.FUN)) }
+            Tile("🎮", "Fun", if (fD > 0) "$fD done" else "$fT ideas", HQ.Pink, haptics, m, glow = now == Routines.FUN) { vm.go(Screen.Mission(kid.id, Routines.FUN)) }
         }
     }
     val tiles: List<@Composable (Modifier) -> Unit> = listOf(
         { m -> Tile("🌅", "Morning", "$mD/$mT", color, haptics, m, glow = now == Routines.MORNING && mD < mT) { vm.go(Screen.Mission(kid.id, Routines.MORNING)) } },
         secondTile,
-        { m -> Tile("💪", "Jobs", if (jobsLeft > 0) "+${Money.format(jobsLeft)}" else "Done", HQ.Green, haptics, m) { vm.go(Screen.Mission(kid.id, Routines.JOBS)) } },
-        { m -> Tile("🎒", "Ready", "$rD/$rT", HQ.Cyan, haptics, m, glow = now == Routines.READY && rD < rT) { vm.go(Screen.Mission(kid.id, Routines.READY)) } },
+        { m -> Tile("🧹", "Jobs", if (jobsLeft > 0) "+${Money.format(jobsLeft)}" else "Done", HQ.Green, haptics, m) { vm.go(Screen.Mission(kid.id, Routines.JOBS)) } },
+        { m -> Tile("🚀", "Ready", "$rD/$rT", HQ.Cyan, haptics, m, glow = now == Routines.READY && rD < rT) { vm.go(Screen.Mission(kid.id, Routines.READY)) } },
         { m -> Tile("🗓️", "Calendar", nextEvent?.let { Calendar.whenLabel(it.date, day) }, HQ.Violet, haptics, m) { vm.go(Screen.Calendar(here, parent = false)) } },
         { m -> Tile("🌤️", "Weather", weather?.feel, HQ.Cyan, haptics, m) { vm.go(Screen.Weather(here)) } },
         { m -> Tile("🎯", "Goals", goal?.let { "${(Goals.progress(balance, it) * 100).toInt()}%" }, HQ.Gold, haptics, m) { vm.go(Screen.Goals(kid.id)) } },

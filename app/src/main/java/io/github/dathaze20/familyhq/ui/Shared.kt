@@ -216,7 +216,7 @@ fun RoutineChips(selected: String, haptics: Haptics, modifier: Modifier = Modifi
                     .clickable { haptics.tick(); onPick(r) }
                     .padding(vertical = 6.dp, horizontal = 2.dp),
             ) {
-                Text(io.github.dathaze20.familyhq.data.Routines.emoji(r), fontSize = 20.sp)
+                GlassOrEmoji(io.github.dathaze20.familyhq.data.Routines.emoji(r), 26.dp)
                 FitText(
                     when (r) {
                         io.github.dathaze20.familyhq.data.Routines.READY -> "Ready"

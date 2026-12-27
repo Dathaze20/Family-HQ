@@ -137,10 +137,10 @@ object Routines {
 
     fun emoji(r: String) = when (r) {
         MORNING -> "🌅"
-        AFTERNOON -> "📚"
-        JOBS -> "💪"
-        READY -> "🎒"
-        FUN -> "🎉"
+        AFTERNOON -> "🎒"
+        JOBS -> "🧹"
+        READY -> "🚀"
+        FUN -> "🎮"
         else -> "⭐"
     }
 }

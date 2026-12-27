@@ -115,7 +115,7 @@ fun KitchenScreen(
                         .clickable { haptics.tick(); tab = i }
                         .padding(vertical = 6.dp, horizontal = 4.dp),
                 ) {
-                    Text(emoji, fontSize = 22.sp)
+                    GlassOrEmoji(emoji, 30.dp)
                     FitText(
                         if (count > 0) "$label $count" else label,
                         MaterialTheme.typography.labelLarge,
