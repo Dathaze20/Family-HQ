@@ -141,15 +141,15 @@ fun PickerScreen(
                 val cols = if (wide) n else minOf(n, if (n > 4) 3 else 2)
                 val rows = (n + cols - 1) / cols
                 val fontScale = LocalDensity.current.fontScale
-                val labelRoom = 12.dp + 12.dp + 2.dp + 8.dp + (26f * fontScale).dp + (18f * fontScale).dp
+                val labelRoom = 30.dp + (20f * fontScale).dp + (14f * fontScale).dp
                 val gap = if (short) 10.dp else 18.dp
                 val wanted = if (n <= 2) 150.dp else if (n <= 4) 112.dp else 96.dp
                 val byWidth = (maxWidth - gap * (cols - 1)) / cols - 16.dp
                 val circlesFor = { size: androidx.compose.ui.unit.Dp -> (size + labelRoom) * rows + gap * (rows - 1) }
-                // Nova takes up to 42% of the space, but never so much that circles drop below 76dp.
-                val minCircle = minOf(76.dp, byWidth)
-                val novaRoom = minOf(maxHeight * 0.42f, 280.dp, maxHeight - circlesFor(minCircle) - 8.dp)
-                val showNova = !short && novaRoom >= 110.dp
+                // Nova takes up to a third of the space, but never so much that circles drop below 72dp.
+                val minCircle = minOf(72.dp, byWidth)
+                val novaRoom = minOf(maxHeight * 0.34f, 240.dp, maxHeight - circlesFor(minCircle) - 8.dp)
+                val showNova = !short && novaRoom >= 96.dp
                 val novaH = if (showNova) novaRoom else 0.dp
                 val greetRoom = if (showNova) novaH else (40f * fontScale).dp + 8.dp
                 val fit = minOf(wanted, byWidth, (maxHeight - greetRoom - gap * (rows - 1) - 8.dp) / rows - labelRoom).coerceAtLeast(40.dp)
