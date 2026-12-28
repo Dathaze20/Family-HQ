@@ -218,7 +218,7 @@ fun ParentScreen(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
-                        modifier = Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(16.dp)).background(if (hasUpdate) HQ.Cyan.copy(alpha = 0.2f) else HQ.Glass)
+                        modifier = Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(16.dp)).background(HQ.Glass).background(if (hasUpdate) HQ.Cyan.copy(alpha = 0.2f) else androidx.compose.ui.graphics.Color.Transparent)
                             .clickable { haptics.tap(); if (hasUpdate) vm.installUpdate() else vm.checkForUpdate(force = true); scope.launch { drawer.close() } },
                     ) {
                         Icon(Icons.Filled.SystemUpdate, contentDescription = null, tint = if (hasUpdate) HQ.Cyan else HQ.TextSecondary)
