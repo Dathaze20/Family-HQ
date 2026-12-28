@@ -303,6 +303,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _screen.value = Screen.Picker
     }
 
+    /** The Google account this phone is signed in with, to show when parent circles go missing. */
+    fun myEmail(): String = auth?.currentUser?.email ?: ""
+
     private fun myName(): String = auth?.currentUser?.displayName?.substringBefore(' ')?.ifBlank { null } ?: "Parent"
 
     fun createFamily(name: String) = work {

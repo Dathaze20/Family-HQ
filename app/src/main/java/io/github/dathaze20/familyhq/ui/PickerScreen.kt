@@ -172,10 +172,26 @@ fun PickerScreen(
                 val fam by vm.family.collectAsState()
                 val myCircle = everyone.firstOrNull { it.id == myUid }
                 val missing = myCircle == null || myCircle.archived || myCircle.role != Role.PARENT
-                if (myUid != null && everyone.isNotEmpty() && fam?.parentUids?.contains(myUid) == true && (missing || members.none { it.role == Role.PARENT })) {
-                    Spacer(Modifier.height(8.dp))
-                    GlowButton("👋 I'm a parent: bring back my circle", HQ.sweep(HQ.Pink), haptics, height = 56.dp) {
-                        vm.restoreMyCircle()
+                val isParentHere = myUid != null && fam?.parentUids?.contains(myUid) == true
+                if (myUid != null && everyone.isNotEmpty() && (missing || members.none { it.role == Role.PARENT })) {
+                    Spacer(Modifier.height(6.dp))
+                    // Say plainly which account this phone uses, so a wrong sign-in is easy to spot.
+                    FitText(
+                        "No parent circle for " + vm.myEmail().ifEmpty { "this account" },
+                        MaterialTheme.typography.bodySmall, color = HQ.TextSecondary, textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    when {
+                        isParentHere -> GlowButton("👋 I'm a parent: bring back my circle", HQ.sweep(HQ.Pink), haptics, height = 56.dp) {
+                            vm.restoreMyCircle()
+                        }
+                        !fam?.joinCode.isNullOrEmpty() -> GlowButton("👋 I'm a parent: rejoin " + familyName.ifBlank { "the family" }, HQ.sweep(HQ.Pink), haptics, height = 56.dp) {
+                            vm.joinFamily(fam?.joinCode ?: "")
+                        }
+                        else -> FitText(
+                            "This account isn't a parent here. Sign in with the parent Google account.",
+                            MaterialTheme.typography.bodySmall, color = HQ.Gold, textAlign = TextAlign.Center, maxLines = 2,
+                        )
                     }
                 }
                 if (members.none { it.role == Role.KID }) {
