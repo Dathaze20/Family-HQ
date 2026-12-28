@@ -252,13 +252,18 @@ object Seasons {
 }
 
 object Kitchen {
-    val places = listOf("fridge", "freezer", "pantry")
+    val places = listOf("fridge", "freezer", "door", "pantry")
 
     fun placeLabel(p: String) = when (p) {
         "fridge" -> "Fridge"
         "freezer" -> "Freezer"
+        "door" -> "Fridge door"
         else -> "Pantry"
     }
+
+    /** Fruit and vegetables live in the crisper drawers at the bottom of the fridge. */
+    private val produce = setOf("🥬", "🥕", "🍎", "🍏", "🥦", "🍓", "🍇", "🍅", "🥒", "🫑", "🍌", "🍊", "🍋", "🥑", "🍐", "🍑", "🍒", "🥝", "🍉", "🌽", "🧅", "🧄", "🥔", "🍍", "🥭", "🫐")
+    fun isProduce(emoji: String) = emoji.replace("\uFE0F", "").trim() in produce
 
     /** Tapping an item walks it Full → Low → Out → Full. */
     fun next(s: Stock): Stock = when (s) {

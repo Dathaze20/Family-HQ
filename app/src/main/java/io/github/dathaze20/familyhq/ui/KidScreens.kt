@@ -336,7 +336,7 @@ fun KidHomeScreen(
         { m -> Tile("🗓️", "Calendar", nextEvent?.let { Calendar.whenLabel(it.date, day) }, HQ.Violet, haptics, m) { vm.go(Screen.Calendar(here, parent = false)) } },
         { m -> Tile("🌤️", "Weather", weather?.feel, HQ.Cyan, haptics, m) { vm.go(Screen.Weather(here)) } },
         { m -> Tile("🎯", "Goals", goal?.let { "${(Goals.progress(balance, it) * 100).toInt()}%" }, HQ.Gold, haptics, m) { vm.go(Screen.Goals(kid.id)) } },
-        { m -> Tile("🧊", "Fridge", null, HQ.Orange, haptics, m) { vm.go(Screen.Kitchen(here, parent = false)) } },
+        { m -> Tile("🎁", "Family goal", null, HQ.Pink, haptics, m) { showGoal = true } },
         { m -> Tile("🎨", "Draw", null, HQ.Pink, haptics, m) { vm.go(Screen.Draw(here, parent = false)) } },
     )
     val grid: @Composable (Modifier, Int) -> Unit = { m, cols ->

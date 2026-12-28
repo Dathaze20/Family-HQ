@@ -102,7 +102,8 @@ fun PickerScreen(
         val rooms: @Composable (Modifier, Boolean) -> Unit = { m, vertical ->
             val items: List<@Composable (Modifier) -> Unit> = listOf(
                 { mm -> Tile("🗓️", "Calendar", null, HQ.Violet, haptics, mm) { vm.go(Screen.Calendar(Screen.Picker, parent = false)) } },
-                { mm -> Tile("🧊", "Kitchen", null, HQ.Orange, haptics, mm) { vm.go(Screen.Kitchen(Screen.Picker, parent = false)) } },
+                // The kitchen is for parents only (in their menu); the family screen gets the weather instead.
+                { mm -> Tile("🌤️", "Weather", null, HQ.Cyan, haptics, mm) { vm.go(Screen.Weather(Screen.Picker)) } },
                 { mm -> Tile("🎨", "Draw", null, HQ.Pink, haptics, mm) { vm.go(Screen.Draw(Screen.Picker, parent = false)) } },
             )
             if (vertical) {

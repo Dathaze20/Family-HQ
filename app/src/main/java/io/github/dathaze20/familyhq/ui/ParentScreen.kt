@@ -86,6 +86,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -147,78 +151,93 @@ fun ParentScreen(
         drawerState = drawer,
         drawerContent = {
             ModalDrawerSheet(drawerContainerColor = HQ.Surface, drawerContentColor = HQ.TextPrimary) {
-              // Scrolls only when a small screen or big font needs it, so nothing is ever cut off.
-              Column(Modifier.verticalScroll(rememberScrollState())) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(20.dp)) {
-                    Avatar(me.name, me.avatar, HQ.profileColor(me.colorIndex), size = 52.dp, ring = 3.dp)
+              // Everything fits without scrolling: rows share the height there is, and the rooms
+              // sit in one row of tiles.
+              BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                val roomsH = minOf(96.dp, maxHeight * 0.14f)
+                val headerH = minOf(76.dp, maxHeight * 0.11f)
+                val bottomH = minOf(60.dp, maxHeight * 0.09f)
+                val rowH = ((maxHeight - roomsH - headerH - bottomH - 40.dp) / sections.size).coerceIn(36.dp, 56.dp)
+                Column(Modifier.fillMaxSize()) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(headerH).padding(horizontal = 20.dp)) {
+                    Avatar(me.title.ifBlank { me.name }, me.avatar, HQ.profileColor(me.colorIndex), size = minOf(48.dp, headerH - 16.dp), ring = 3.dp)
                     Spacer(Modifier.width(12.dp))
                     Column {
-                        Text(me.name, style = MaterialTheme.typography.titleLarge)
-                        Text(family?.name ?: "", color = HQ.TextSecondary, style = MaterialTheme.typography.bodySmall)
+                        FitText(me.title.ifBlank { me.name }, MaterialTheme.typography.titleLarge)
+                        FitText(family?.name ?: "", MaterialTheme.typography.bodySmall, color = HQ.TextSecondary)
                     }
                 }
                 sections.forEachIndexed { i, sec ->
-                    NavigationDrawerItem(
-                        label = { Text(sec.label) },
-                        icon = { Icon(sec.icon, contentDescription = null, tint = sec.color) },
-                        badge = {
-                            if (i == 1 && pending.isNotEmpty()) {
-                                Text("${pending.size}", color = HQ.Gold, fontWeight = FontWeight.Bold)
-                            }
-                        },
-                        selected = section == i,
-                        onClick = {
-                            haptics.tick()
-                            section = i
-                            scope.launch { drawer.close() }
-                        },
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                    )
+                    val on = section == i
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(rowH)
+                            .padding(horizontal = 12.dp, vertical = 2.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(if (on) sec.color.copy(alpha = 0.18f) else androidx.compose.ui.graphics.Color.Transparent)
+                            .clickable { haptics.tick(); section = i; scope.launch { drawer.close() } }
+                            .padding(horizontal = 14.dp),
+                    ) {
+                        Icon(sec.icon, contentDescription = null, tint = sec.color)
+                        Spacer(Modifier.width(14.dp))
+                        FitText(sec.label, MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        if (i == 1 && pending.isNotEmpty()) PendingBadge(pending.size)
+                    }
                 }
-                Spacer(Modifier.height(8.dp))
-                Text("FAMILY ROOMS", style = MaterialTheme.typography.labelSmall, color = HQ.TextSecondary, modifier = Modifier.padding(horizontal = 28.dp, vertical = 6.dp))
+                Spacer(Modifier.weight(1f))
+                FitText("FAMILY ROOMS", MaterialTheme.typography.labelSmall, color = HQ.TextSecondary, modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp))
                 val here = Screen.Parent(me.id)
-                listOf(
-                    Triple("Calendar", Icons.Filled.CalendarMonth, Screen.Calendar(here, parent = true)) to HQ.Violet,
-                    Triple("Kitchen & groceries", Icons.Filled.Kitchen, Screen.Kitchen(here, parent = true)) to HQ.Orange,
-                    Triple("Drawing board", Icons.Filled.Brush, Screen.Draw(here, parent = true)) to HQ.Pink,
-                    Triple("Weather", Icons.Filled.Cloud, Screen.Weather(here)) to HQ.Cyan,
-                ).forEach { (t, tint) ->
-                    val (label, icon, target) = t
-                    NavigationDrawerItem(
-                        label = { Text(label) },
-                        icon = { Icon(icon, contentDescription = null, tint = tint) },
-                        selected = false,
-                        onClick = { haptics.tick(); vm.go(target) },
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                    )
+                Row(Modifier.fillMaxWidth().height(roomsH).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        Triple("🗓️", "Calendar", Screen.Calendar(here, parent = true)),
+                        Triple("🧊", "Kitchen", Screen.Kitchen(here, parent = true)),
+                        Triple("🎨", "Draw", Screen.Draw(here, parent = true)),
+                        Triple("🌤️", "Weather", Screen.Weather(here)),
+                    ).forEach { (emoji, label, target) ->
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(HQ.Glass)
+                                .clickable { haptics.tick(); vm.go(target) }
+                                .padding(4.dp),
+                        ) {
+                            GlassOrEmoji(emoji, minOf(40.dp, roomsH * 0.45f))
+                            FitText(label, MaterialTheme.typography.labelMedium)
+                        }
+                    }
                 }
                 Spacer(Modifier.height(8.dp))
-                NavigationDrawerItem(
-                    label = {
-                        Column {
-                            Text(if (update is UpdateState.Available) "Install update" else "Check for updates")
-                            Text("Version ${vm.versionName}", style = MaterialTheme.typography.bodySmall, color = HQ.TextSecondary)
-                        }
-                    },
-                    icon = { Icon(Icons.Filled.SystemUpdate, contentDescription = null, tint = if (update is UpdateState.Available) HQ.Cyan else HQ.TextSecondary) },
-                    badge = { if (update is UpdateState.Available) Text("NEW", color = HQ.Cyan, fontWeight = FontWeight.Bold) },
-                    selected = false,
-                    onClick = {
-                        haptics.tap()
-                        if (update is UpdateState.Available) vm.installUpdate() else vm.checkForUpdate(force = true)
-                        scope.launch { drawer.close() }
-                    },
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                )
-                NavigationDrawerItem(
-                    label = { Text("Switch profile") },
-                    icon = { Icon(Icons.Filled.SwitchAccount, contentDescription = null) },
-                    selected = false,
-                    onClick = { haptics.tick(); vm.go(Screen.Picker) },
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                )
-                Spacer(Modifier.height(16.dp))
+                Row(Modifier.fillMaxWidth().height(bottomH).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val hasUpdate = update is UpdateState.Available
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(16.dp)).background(if (hasUpdate) HQ.Cyan.copy(alpha = 0.2f) else HQ.Glass)
+                            .clickable { haptics.tap(); if (hasUpdate) vm.installUpdate() else vm.checkForUpdate(force = true); scope.launch { drawer.close() } },
+                    ) {
+                        Icon(Icons.Filled.SystemUpdate, contentDescription = null, tint = if (hasUpdate) HQ.Cyan else HQ.TextSecondary)
+                        Spacer(Modifier.width(6.dp))
+                        FitText(if (hasUpdate) "Install update" else "v" + vm.versionName, MaterialTheme.typography.labelLarge)
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(16.dp)).background(HQ.Glass)
+                            .clickable { haptics.tick(); vm.go(Screen.Picker) },
+                    ) {
+                        Icon(Icons.Filled.SwitchAccount, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        FitText("Switch", MaterialTheme.typography.labelLarge)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                }
               }
             }
         },
@@ -229,7 +248,9 @@ fun ParentScreen(
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
             ) {
                 IconButton(onClick = { haptics.tick(); scope.launch { drawer.open() } }) {
-                    Icon(Icons.Filled.Menu, contentDescription = "Menu")
+                    BadgedBox(badge = { if (pending.isNotEmpty()) Badge(containerColor = HQ.Gold, contentColor = HQ.Ground) { Text("${pending.size}") } }) {
+                        Icon(Icons.Filled.Menu, contentDescription = "Menu")
+                    }
                 }
                 FitText(
                     sections[section].label,
@@ -237,14 +258,21 @@ fun ParentScreen(
                     modifier = Modifier.weight(1f).padding(start = 4.dp),
                 )
                 if (pending.isNotEmpty() && section != 1) {
+                    // Glows until someone looks, so a waiting kid never gets missed.
+                    val glow by androidx.compose.animation.core.rememberInfiniteTransition(label = "approve").animateFloat(
+                        0.35f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(800), androidx.compose.animation.core.RepeatMode.Reverse), label = "approveGlow",
+                    )
                     Text(
                         "${pending.size} to approve",
-                        color = HQ.Gold,
+                        color = HQ.Ground,
+                        fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
+                            .background(HQ.Gold.copy(alpha = 0.55f + glow * 0.45f))
+                            .border(2.dp, HQ.Gold.copy(alpha = glow), RoundedCornerShape(50))
                             .clickable { haptics.tick(); section = 1 }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
                     )
                 }
                 Box(Modifier.clickable { haptics.tick(); vm.go(Screen.Picker) }.padding(6.dp)) {
@@ -1372,4 +1400,14 @@ private fun VoiceNoteDialog(vm: AppViewModel, task: Task, haptics: Haptics, onDi
         },
         dismissButton = { TextButton(enabled = !recording, onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+
+/** A bright gold count of jobs waiting for approval. */
+@Composable
+private fun PendingBadge(n: Int) {
+    Box(
+        Modifier.clip(RoundedCornerShape(50)).background(HQ.Gold).padding(horizontal = 9.dp, vertical = 2.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text("$n", color = HQ.Ground, fontWeight = FontWeight.Black) }
 }

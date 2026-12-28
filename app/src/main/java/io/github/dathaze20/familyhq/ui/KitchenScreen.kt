@@ -45,6 +45,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.Box
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -71,8 +78,9 @@ private fun stockLabel(s: Stock) = when (s) {
 }
 
 /**
- * What's in the fridge, freezer and pantry, and the shopping list it fills by itself.
- * Anyone can tap an item to say it's running low. Parents add and remove items.
+ * The parents' kitchen: the fridge drawn like a real top-freezer fridge (freezer on top, wire
+ * shelves, crisper drawers, door shelves) plus the pantry cupboard, and the shopping list they fill
+ * by themselves. Low food glows orange, empty food glows red. Parents only: kids don't see it.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -81,19 +89,21 @@ fun KitchenScreen(
     items: List<KitchenItem>,
     grocery: List<GroceryItem>,
     back: Screen,
-    parent: Boolean,
+    @Suppress("UNUSED_PARAMETER") parent: Boolean,
     haptics: Haptics,
 ) {
     BackHandler { vm.go(back) }
-    val tabs = Kitchen.places + "list"
+    val tabs = listOf("fridge", "pantry", "list")
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var adding by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<KitchenItem?>(null) }
     val needed = Kitchen.needed(items)
+    val tapItem: (KitchenItem) -> Unit = { haptics.tap(); vm.setStock(it.id, Kitchen.next(it.stock)) }
+    val holdItem: (KitchenItem) -> Unit = { haptics.tick(); removing = it }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 12.dp)) {
         RoomHeader("Kitchen", haptics, { vm.go(back) }) {
-            if (parent && tabs[tab] != "list") {
+            if (tabs[tab] != "list") {
                 IconButton(onClick = { haptics.tap(); adding = true }) { Icon(Icons.Filled.Add, contentDescription = "Add an item", tint = HQ.Cyan) }
             }
         }
@@ -102,12 +112,16 @@ fun KitchenScreen(
                 val (emoji, label) = when (t) {
                     "list" -> "🛒" to "List"
                     "fridge" -> "🧊" to "Fridge"
-                    "freezer" -> "❄️" to "Freezer"
                     else -> "🥫" to "Pantry"
                 }
-                val count = if (t == "list") needed.size + grocery.count { !it.done } else 0
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                val count = when (t) {
+                    "list" -> needed.size + grocery.count { !it.done }
+                    "fridge" -> items.count { it.place != "pantry" && it.stock != Stock.FULL }
+                    else -> items.count { it.place == "pantry" && it.stock != Stock.FULL }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(18.dp))
@@ -116,6 +130,7 @@ fun KitchenScreen(
                         .padding(vertical = 6.dp, horizontal = 4.dp),
                 ) {
                     GlassOrEmoji(emoji, 30.dp)
+                    Spacer(Modifier.width(4.dp))
                     FitText(
                         if (count > 0) "$label $count" else label,
                         MaterialTheme.typography.labelLarge,
@@ -124,55 +139,33 @@ fun KitchenScreen(
                 }
             }
         }
-        Spacer(Modifier.padding(4.dp))
-        if (tabs[tab] == "list") {
-            ShoppingList(vm, needed, grocery, haptics, Modifier.weight(1f))
-        } else {
-            val here = items.filter { it.place == tabs[tab] }.sortedBy { it.name }
-            Text("Tap something when it's running low.", color = HQ.TextSecondary, style = MaterialTheme.typography.bodySmall)
-            if (here.isEmpty()) {
-                Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Spacer(Modifier.padding(20.dp))
-                    Text("Nothing here yet.", color = HQ.TextSecondary)
-                    if (items.isEmpty()) {
-                        TextButton(onClick = { haptics.tap(); vm.addKitchenStarters() }) { Text("Add starters: milk, eggs, bread…") }
-                    }
+        Spacer(Modifier.height(6.dp))
+        when (tabs[tab]) {
+            "list" -> ShoppingList(vm, needed, grocery, haptics, Modifier.weight(1f))
+            "fridge" -> {
+                Text("Tap food when it runs low · hold to remove", color = HQ.TextSecondary, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(4.dp))
+                if (items.none { it.place != "pantry" }) {
+                    EmptyKitchen(items.isEmpty(), vm, haptics, Modifier.weight(1f))
+                } else {
+                    FridgeView(items, tapItem, holdItem, Modifier.weight(1f).padding(bottom = 8.dp))
                 }
-            } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(3),
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(here, key = { it.id }) { item ->
-                        val c = stockColor(item.stock)
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(if (item.stock == Stock.FULL) HQ.Surface else c.copy(alpha = 0.16f))
-                                .border(1.dp, c.copy(alpha = 0.6f), RoundedCornerShape(20.dp))
-                                .combinedClickable(
-                                    onClick = { haptics.tap(); vm.setStock(item.id, Kitchen.next(item.stock)) },
-                                    onLongClick = { if (parent) { haptics.tick(); removing = item } },
-                                )
-                                .padding(vertical = 12.dp, horizontal = 4.dp),
-                        ) {
-                            Text(item.emoji, fontSize = 34.sp)
-                            Text(item.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(stockLabel(item.stock), color = c, style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
+            }
+            else -> {
+                Text("Tap food when it runs low · hold to remove", color = HQ.TextSecondary, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(4.dp))
+                if (items.none { it.place == "pantry" }) {
+                    EmptyKitchen(items.isEmpty(), vm, haptics, Modifier.weight(1f))
+                } else {
+                    Cupboard(items.filter { it.place == "pantry" }.sortedBy { it.name }, tapItem, holdItem, Modifier.weight(1f).padding(bottom = 8.dp))
                 }
             }
         }
     }
 
     if (adding) {
-        KitchenItemDialog(tabs[tab], onDismiss = { adding = false }) { emoji, name ->
-            vm.addKitchenItem(emoji, name, tabs[tab])
+        KitchenItemDialog(if (tabs[tab] == "pantry") "pantry" else "fridge", onDismiss = { adding = false }) { emoji, name, place ->
+            vm.addKitchenItem(emoji, name, place)
             haptics.success()
             adding = false
         }
@@ -184,6 +177,211 @@ fun KitchenScreen(
             confirmButton = { TextButton(onClick = { vm.deleteKitchenItem(item.id); removing = null }) { Text("Remove", color = HQ.Red) } },
             dismissButton = { TextButton(onClick = { removing = null }) { Text("Keep") } },
         )
+    }
+}
+
+@Composable
+private fun EmptyKitchen(nothingAtAll: Boolean, vm: AppViewModel, haptics: Haptics, modifier: Modifier) {
+    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.height(30.dp))
+        Text("Nothing here yet. Tap + to add food.", color = HQ.TextSecondary)
+        if (nothingAtAll) {
+            TextButton(onClick = { haptics.tap(); vm.addKitchenStarters() }) { Text("Add starters: milk, eggs, bread…") }
+        }
+    }
+}
+
+private val FridgeWall = androidx.compose.ui.graphics.Color(0xFFEAF6FF)
+private val FridgeLight = androidx.compose.ui.graphics.Color(0xFFBFEFFF)
+private val FridgeShell = androidx.compose.ui.graphics.Color(0xFFDCE3EE)
+private val Ink = androidx.compose.ui.graphics.Color(0xFF1A2240)
+
+/**
+ * A top-freezer fridge with both doors open, like the real thing: the open door on the left holds
+ * its shelves (sauces, butter, condiments), the cabinet has the freezer on top, two wire shelves and
+ * the crisper drawers at the bottom for fruit and vegetables.
+ */
+@Composable
+private fun FridgeView(items: List<KitchenItem>, onTap: (KitchenItem) -> Unit, onHold: (KitchenItem) -> Unit, modifier: Modifier) {
+    val freezer = items.filter { it.place == "freezer" }.sortedBy { it.name }
+    val door = items.filter { it.place == "door" }.sortedBy { it.name }
+    val inside = items.filter { it.place == "fridge" }.sortedBy { it.name }
+    val crisper = inside.filter { Kitchen.isProduce(it.emoji) }
+    val shelves = inside.filterNot { Kitchen.isProduce(it.emoji) }
+    val shelf1 = shelves.take((shelves.size + 1) / 2)
+    val shelf2 = shelves.drop((shelves.size + 1) / 2)
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // The open door.
+        Column(
+            Modifier
+                .weight(0.3f)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 8.dp, bottomEnd = 8.dp))
+                .background(FridgeShell)
+                .padding(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            FitText("DOOR", MaterialTheme.typography.labelSmall, color = Ink.copy(alpha = 0.6f))
+            val perBin = (door.size + 2) / 3
+            val bins = if (door.isEmpty()) listOf(emptyList(), emptyList(), emptyList()) else door.chunked(perBin.coerceAtLeast(1)).let { it + List((3 - it.size).coerceAtLeast(0)) { emptyList() } }
+            bins.take(3).forEach { bin ->
+                Compartment(bin, onTap, onHold, Modifier.weight(1f).fillMaxWidth(), lip = true, light = false)
+            }
+        }
+        // The cabinet.
+        Column(
+            Modifier
+                .weight(0.7f)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(16.dp))
+                .background(FridgeShell)
+                .padding(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(Modifier.weight(0.32f).fillMaxWidth()) {
+                Compartment(freezer, onTap, onHold, Modifier.fillMaxSize(), lip = false, light = false, frosty = true)
+                FitText("❄ FREEZER", MaterialTheme.typography.labelSmall, color = Ink.copy(alpha = 0.55f), modifier = Modifier.align(Alignment.TopStart).padding(6.dp))
+            }
+            // The fridge part: lit cold blue, two wire shelves, crisper drawers at the bottom.
+            Column(
+                Modifier
+                    .weight(0.68f)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(FridgeLight, FridgeWall)))
+                    .padding(4.dp),
+            ) {
+                Compartment(shelf1, onTap, onHold, Modifier.weight(1f).fillMaxWidth(), lip = false, light = true)
+                WireShelf()
+                Compartment(shelf2, onTap, onHold, Modifier.weight(1f).fillMaxWidth(), lip = false, light = true)
+                WireShelf()
+                Box(Modifier.weight(0.8f).fillMaxWidth()) {
+                    Compartment(crisper, onTap, onHold, Modifier.fillMaxSize(), lip = true, light = false, drawer = true)
+                    FitText("CRISPER", MaterialTheme.typography.labelSmall, color = Ink.copy(alpha = 0.5f), modifier = Modifier.align(Alignment.BottomCenter).padding(2.dp))
+                }
+            }
+        }
+    }
+}
+
+/** The pantry: a cupboard with wooden shelves, items standing on them. */
+@Composable
+private fun Cupboard(items: List<KitchenItem>, onTap: (KitchenItem) -> Unit, onHold: (KitchenItem) -> Unit, modifier: Modifier) {
+    val rows = 4
+    val per = ((items.size + rows - 1) / rows).coerceAtLeast(1)
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(androidx.compose.ui.graphics.Color(0xFF6B4A2E))
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        val chunks = items.chunked(per).let { it + List((rows - it.size).coerceAtLeast(0)) { emptyList() } }
+        chunks.take(rows).forEach { row ->
+            Column(Modifier.weight(1f).fillMaxWidth()) {
+                Compartment(row, onTap, onHold, Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(androidx.compose.ui.graphics.Color(0xFF3E2A1A)), lip = false, light = false, dark = true)
+                Box(Modifier.fillMaxWidth().height(6.dp).background(androidx.compose.ui.graphics.Color(0xFFA9773F)))
+            }
+        }
+    }
+}
+
+@Composable
+private fun WireShelf() {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(5.dp)
+            .clip(RoundedCornerShape(3.dp))
+            .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(androidx.compose.ui.graphics.Color.White, androidx.compose.ui.graphics.Color(0xFFB9C3D3), androidx.compose.ui.graphics.Color.White))),
+    )
+}
+
+/**
+ * One space in the fridge (a shelf, a door bin, the freezer, a drawer). Its food sizes itself so
+ * everything always fits, however much there is: rows are built by hand, nothing is ever dropped.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Compartment(
+    list: List<KitchenItem>,
+    onTap: (KitchenItem) -> Unit,
+    onHold: (KitchenItem) -> Unit,
+    modifier: Modifier,
+    lip: Boolean,
+    light: Boolean,
+    frosty: Boolean = false,
+    drawer: Boolean = false,
+    dark: Boolean = false,
+) {
+    BoxWithConstraints(
+        modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(
+                when {
+                    frosty -> androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color(0xFFF4FBFF), androidx.compose.ui.graphics.Color(0xFFD8ECFA)))
+                    drawer -> androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color(0x33FFFFFF), androidx.compose.ui.graphics.Color(0x66C8E6F5)))
+                    else -> androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color.Transparent, androidx.compose.ui.graphics.Color.Transparent))
+                },
+            ),
+    ) {
+        if (lip) {
+            // The see-through front edge of a door bin or drawer.
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(maxHeight * 0.32f).background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.35f)).border(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.8f), RoundedCornerShape(4.dp)))
+        }
+        if (list.isEmpty()) return@BoxWithConstraints
+        // Pick the column count that gives the biggest tiles that still fit.
+        val n = list.size
+        var bestCols = 1
+        var bestSize = 0.dp
+        for (cols in 1..n) {
+            val rows = (n + cols - 1) / cols
+            val sz = minOf(maxWidth / cols, maxHeight / rows)
+            if (sz > bestSize) { bestSize = sz; bestCols = cols }
+        }
+        val tile = bestSize
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
+            list.chunked(bestCols).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    row.forEach { item -> FoodTile(item, tile, onTap, onHold, dark) }
+                }
+            }
+        }
+    }
+}
+
+/** One food: its picture, its name, and a glow when it's running low (orange) or out (red). */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FoodTile(item: KitchenItem, size: androidx.compose.ui.unit.Dp, onTap: (KitchenItem) -> Unit, onHold: (KitchenItem) -> Unit, dark: Boolean) {
+    val glow = when (item.stock) {
+        Stock.FULL -> null
+        Stock.LOW -> HQ.Orange
+        Stock.OUT -> HQ.Red
+    }
+    val pulse by androidx.compose.animation.core.rememberInfiniteTransition(label = "low").animateFloat(
+        0.35f, 0.85f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(900), androidx.compose.animation.core.RepeatMode.Reverse), label = "lowGlow",
+    )
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = Modifier
+            .size(size)
+            .padding(2.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .then(if (glow != null) Modifier.background(glow.copy(alpha = pulse * 0.45f)).border(2.dp, glow.copy(alpha = pulse), RoundedCornerShape(10.dp)) else Modifier)
+            .combinedClickable(onClick = { onTap(item) }, onLongClick = { onHold(item) }),
+    ) {
+        GlassOrEmoji(item.emoji, size * 0.5f, Modifier.graphicsLayer { alpha = if (item.stock == Stock.OUT) 0.45f else 1f })
+        if (size > 44.dp) {
+            FitText(
+                if (item.stock == Stock.FULL) item.name else item.name + " · " + stockLabel(item.stock),
+                MaterialTheme.typography.labelSmall,
+                color = if (dark) androidx.compose.ui.graphics.Color.White else Ink,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -259,22 +457,41 @@ private fun ListRow(text: String, tag: String?, color: androidx.compose.ui.graph
 }
 
 @Composable
-private fun KitchenItemDialog(place: String, onDismiss: () -> Unit, onSave: (String, String) -> Unit) {
+private fun KitchenItemDialog(startPlace: String, onDismiss: () -> Unit, onSave: (String, String, String) -> Unit) {
     var emoji by remember { mutableStateOf("🍽️") }
     var name by remember { mutableStateOf("") }
+    var place by remember { mutableStateOf(startPlace) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add to ${Kitchen.placeLabel(place)}") },
+        title = { Text("Add food") },
         text = {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(value = emoji, onValueChange = { emoji = it.take(4) }, label = { Text("Emoji") }, singleLine = true, modifier = Modifier.weight(1f))
-                OutlinedTextField(
-                    value = name, onValueChange = { name = it.take(24) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.weight(2f),
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(value = emoji, onValueChange = { emoji = it.take(4) }, label = { Text("Emoji") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(
+                        value = name, onValueChange = { name = it.take(24) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.weight(2f),
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                    )
+                }
+                Text("Where does it go? (Fruit and veggies in the fridge go in the crisper by themselves.)", style = MaterialTheme.typography.bodySmall, color = HQ.TextSecondary)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Kitchen.places.forEach { p ->
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (p == place) HQ.Orange else HQ.SurfaceRaised)
+                                .clickable { place = p }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            FitText(Kitchen.placeLabel(p).replace("Fridge door", "Door"), MaterialTheme.typography.labelLarge, color = if (p == place) HQ.Ground else HQ.TextPrimary)
+                        }
+                    }
+                }
             }
         },
-        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onSave(emoji, name) }) { Text("Add") } },
+        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onSave(emoji, name, place) }) { Text("Add") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
