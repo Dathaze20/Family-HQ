@@ -157,7 +157,7 @@ fun PickerScreen(
                 val novaRoom = minOf(maxHeight * 0.40f, 240.dp, maxHeight - circlesFor(minCircle) - 8.dp)
                 val showNova = !short && novaRoom >= 90.dp
                 val novaH = if (showNova) novaRoom else 0.dp
-                val greetRoom = if (showNova) novaH else (40f * fontScale).dp + 8.dp
+                val greetRoom = if (showNova) novaH else nameH * 1.6f + 8.dp
                 val fit = minOf(wanted, byWidth, (maxHeight - greetRoom - gap * (rows - 1) - 8.dp) / rows - labelRoom).coerceAtLeast(40.dp)
                 Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (!showNova) {
