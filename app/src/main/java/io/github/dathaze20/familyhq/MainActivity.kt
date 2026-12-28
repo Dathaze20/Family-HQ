@@ -31,9 +31,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        JobAlerts.appVisible = true
         vm.refreshDay()
         vm.refreshWeather()
         vm.loadPhoneEvents()
         vm.checkForUpdate()
+    }
+
+    override fun onPause() {
+        JobAlerts.appVisible = false
+        super.onPause()
     }
 }

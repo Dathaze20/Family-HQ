@@ -147,6 +147,19 @@ fun ParentScreen(
     }
     val kids = members.filter { it.role == Role.KID }.sortedBy { it.order }
 
+    // Ask once for permission to ping this phone when a kid finishes a job (Android 13 and up).
+    val askAlerts = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { }
+    val alertContext = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            androidx.core.content.ContextCompat.checkSelfPermission(alertContext, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            askAlerts.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
     ModalNavigationDrawer(
         drawerState = drawer,
         drawerContent = {

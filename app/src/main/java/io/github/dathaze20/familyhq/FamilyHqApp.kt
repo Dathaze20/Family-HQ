@@ -27,6 +27,8 @@ class FamilyHqApp : Application() {
                     .build()
                 FirebaseApp.initializeApp(this, options)
             }
+            // Check for jobs waiting for approval now and then, even with the app closed.
+            runCatching { JobAlerts.schedule(this) }
             true
         } catch (e: Exception) {
             Log.e("FamilyHqApp", "Firebase failed to start", e)

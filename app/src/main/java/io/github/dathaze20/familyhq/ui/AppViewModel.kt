@@ -140,6 +140,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val tasks: StateFlow<List<Task>> = perFamily(emptyList()) { r, f -> r.tasks(f) }
     val pending: StateFlow<List<Completion>> = perFamily(emptyList()) { r, f -> r.pending(f) }
+
+    init {
+        // While the app is alive in the background, ping a parent the moment a job is waiting.
+        viewModelScope.launch {
+            combine(pending, allMembers) { p, m -> p to m }.collect { (p, m) ->
+                if (familyId.value.isNullOrEmpty()) return@collect
+                val names = m.associate { it.id to it.name }
+                io.github.dathaze20.familyhq.JobAlerts.onWaiting(
+                    getApplication(),
+                    p.map { io.github.dathaze20.familyhq.JobAlerts.Waiting(it.id, names[it.kidId] ?: "A kid", it.title, it.emoji) },
+                )
+            }
+        }
+    }
     val ledger: StateFlow<List<LedgerEntry>> = perFamily(emptyList()) { r, f -> r.ledger(f) }
     val rewards: StateFlow<List<Reward>> = perFamily(emptyList()) { r, f -> r.rewards(f) }
     val events: StateFlow<List<FamilyEvent>> = perFamily(emptyList()) { r, f -> r.events(f) }
