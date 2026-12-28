@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Family HQ</string>
+    <string name="widget_description">Nova with the next family event and the family goal</string>
 </resources>

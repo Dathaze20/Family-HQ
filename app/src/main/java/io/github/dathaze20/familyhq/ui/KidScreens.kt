@@ -121,6 +121,7 @@ fun KidHomeScreen(
     // Nova cheers for a few seconds whenever money lands in the vault (a job approved and paid).
     var cheering by remember(kid.id) { mutableStateOf(false) }
     var payday by remember(kid.id) { mutableStateOf(0) }
+    val speakingNow by speaker.speaking.collectAsState()
     // The last balance this kid saw, kept on the phone, so money approved while they were away
     // still rains in the next time they open their screen.
     val seenPrefs = LocalContext.current.getSharedPreferences("family_hq_seen", android.content.Context.MODE_PRIVATE)
@@ -213,6 +214,7 @@ fun KidHomeScreen(
                     else -> NovaMood.WAVE
                 },
                 64.dp,
+                talking = speakingNow,
                 onTap = { part ->
                     haptics.tap()
                     // Belly (his power button) tells what's next; head, arms and feet just play.
@@ -334,7 +336,6 @@ fun KidHomeScreen(
         { m -> Tile("🧹", "Jobs", if (jobsLeft > 0) "+${Money.format(jobsLeft)}" else "Done", HQ.Green, haptics, m) { vm.go(Screen.Mission(kid.id, Routines.JOBS)) } },
         { m -> Tile("🚀", "Ready", "$rD/$rT", HQ.Cyan, haptics, m, glow = now == Routines.READY && rD < rT) { vm.go(Screen.Mission(kid.id, Routines.READY)) } },
         { m -> Tile("🗓️", "Calendar", nextEvent?.let { Calendar.whenLabel(it.date, day) }, HQ.Violet, haptics, m) { vm.go(Screen.Calendar(here, parent = false)) } },
-        { m -> Tile("🌤️", "Weather", weather?.feel, HQ.Cyan, haptics, m) { vm.go(Screen.Weather(here)) } },
         { m -> Tile("🎯", "Goals", goal?.let { "${(Goals.progress(balance, it) * 100).toInt()}%" }, HQ.Gold, haptics, m) { vm.go(Screen.Goals(kid.id)) } },
         { m -> Tile("🎁", "Family goal", null, HQ.Pink, haptics, m) { showGoal = true } },
         { m -> Tile("🎨", "Draw", null, HQ.Pink, haptics, m) { vm.go(Screen.Draw(here, parent = false)) } },
@@ -729,7 +730,7 @@ private fun TaskCard(
             if (task.needsPhoto) Text("  📸 Photo", color = HQ.Gold, fontWeight = FontWeight.Bold)
             Spacer(Modifier.width(10.dp))
             // Nova reads the step out loud; the speaker button plays Mom or Dad's voice note.
-            Nova(NovaMood.THINK, 64.dp, onTap = { haptics.tap(); speaker.say(task.title + ". " + task.detail) })
+            Nova(NovaMood.THINK, 64.dp, talking = speaker.speaking.collectAsState().value, onTap = { haptics.tap(); speaker.say(task.title + ". " + task.detail) })
             ListenButton(task, color, speaker, haptics)
         }
     }

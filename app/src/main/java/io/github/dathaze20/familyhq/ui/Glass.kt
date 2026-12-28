@@ -146,7 +146,7 @@ const val NOVA_ASPECT = 0.586f
  * change of pose pops in, and a tap makes Nova hop. A friend, not a pet: no points, no feeding.
  */
 @Composable
-fun Nova(mood: NovaMood, height: Dp, modifier: Modifier = Modifier, onTap: ((NovaPart) -> Unit)? = null) {
+fun Nova(mood: NovaMood, height: Dp, modifier: Modifier = Modifier, talking: Boolean = false, onTap: ((NovaPart) -> Unit)? = null) {
     val t = rememberInfiniteTransition(label = "nova")
     val period = when (mood) {
         NovaMood.CHEER -> 420
@@ -245,14 +245,18 @@ fun Nova(mood: NovaMood, height: Dp, modifier: Modifier = Modifier, onTap: ((Nov
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        // The chest light flash: a cyan glow over the round light on his chest.
-        if (chest.value > 0f) {
+        // While Nova talks, his chest light pulses like a speaker.
+        val talkGlow by rememberInfiniteTransition(label = "talk").animateFloat(
+            0.25f, 1f, infiniteRepeatable(tween(220), RepeatMode.Reverse), label = "talkGlow",
+        )
+        val light = maxOf(chest.value, if (talking) talkGlow else 0f)
+        if (light > 0f) {
             Box(
                 Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = height * 0.55f)
                     .size(height * 0.22f)
-                    .graphicsLayer { alpha = chest.value }
+                    .graphicsLayer { alpha = light }
                     .background(Brush.radialGradient(listOf(Color(0xFF7DF9FF), Color(0x6622E3FF), Color.Transparent))),
             )
         }
@@ -261,9 +265,9 @@ fun Nova(mood: NovaMood, height: Dp, modifier: Modifier = Modifier, onTap: ((Nov
 
 /** Nova plus a white speech bubble. */
 @Composable
-fun NovaSays(mood: NovaMood, text: String, height: Dp, modifier: Modifier = Modifier, onTap: ((NovaPart) -> Unit)? = null) {
+fun NovaSays(mood: NovaMood, text: String, height: Dp, modifier: Modifier = Modifier, talking: Boolean = false, onTap: ((NovaPart) -> Unit)? = null) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
-        Nova(mood, height, onTap = onTap)
+        Nova(mood, height, talking = talking, onTap = onTap)
         Spacer(Modifier.width(8.dp))
         Box(
             Modifier

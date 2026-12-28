@@ -61,6 +61,21 @@ fun AppRoot(vm: AppViewModel) {
     val strokes by vm.strokes.collectAsState()
     val drawings by vm.drawings.collectAsState()
 
+    // Keep the home screen widget current: the next family event and the family goal.
+    val widgetContext = androidx.compose.ui.platform.LocalContext.current
+    val (widgetGoal, widgetProgress) = rememberTeamGoal(vm)
+    androidx.compose.runtime.LaunchedEffect(events, today, widgetGoal, widgetProgress?.done) {
+        val day = runCatching { java.time.LocalDate.parse(today) }.getOrNull() ?: return@LaunchedEffect
+        val next = io.github.dathaze20.familyhq.data.Calendar.upcoming(
+            io.github.dathaze20.familyhq.data.Calendar.withoutDuplicates(io.github.dathaze20.familyhq.data.Calendar.merged(events, day)), day, 1,
+        ).firstOrNull()
+        val line1 = next?.let { it.emoji + " " + it.title + " · " + io.github.dathaze20.familyhq.data.Calendar.whenLabel(it.date, day) } ?: "Nothing coming up. Have a great day!"
+        val line2 = if (widgetGoal != null && widgetProgress != null) {
+            widgetGoal.emoji + " " + widgetGoal.title + ": " + widgetProgress.done.coerceAtMost(widgetProgress.target) + "/" + widgetProgress.target
+        } else ""
+        FamilyWidget.push(widgetContext, line1, line2)
+    }
+
     CompositionLocalProvider(LocalCelebrate provides party, LocalVoice provides voice) {
     Box(
         Modifier

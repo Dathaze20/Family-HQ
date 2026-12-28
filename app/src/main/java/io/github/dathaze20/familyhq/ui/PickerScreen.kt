@@ -102,8 +102,8 @@ fun PickerScreen(
         val rooms: @Composable (Modifier, Boolean) -> Unit = { m, vertical ->
             val items: List<@Composable (Modifier) -> Unit> = listOf(
                 { mm -> Tile("🗓️", "Calendar", null, HQ.Violet, haptics, mm) { vm.go(Screen.Calendar(Screen.Picker, parent = false)) } },
-                // The kitchen is for parents only (in their menu); the family screen gets the weather instead.
-                { mm -> Tile("🌤️", "Weather", null, HQ.Cyan, haptics, mm) { vm.go(Screen.Weather(Screen.Picker)) } },
+                // Weather lives in the glass ball up top; the kitchen is parents-only. The family goal goes here.
+                { mm -> Tile("🎁", "Family goal", null, HQ.Pink, haptics, mm) { showGoal = true } },
                 { mm -> Tile("🎨", "Draw", null, HQ.Pink, haptics, mm) { vm.go(Screen.Draw(Screen.Picker, parent = false)) } },
             )
             if (vertical) {
@@ -168,7 +168,7 @@ fun PickerScreen(
                     // Poke Nova: his bubble answers for a moment, then goes back to the greeting.
                     var said by remember { mutableStateOf<String?>(null) }
                     LaunchedEffect(said) { if (said != null) { kotlinx.coroutines.delay(2500); said = null } }
-                    NovaSays(novaGreeting(), said ?: (greeting() + "! Who's here?"), novaH, onTap = { part -> haptics.tap(); said = novaLine(part) })
+                    NovaSays(novaGreeting(), said ?: (greeting() + "! Who's here?"), novaH, talking = said != null, onTap = { part -> haptics.tap(); said = novaLine(part) })
                 }
                 // Rows built by hand: unlike a flow layout, nothing is ever left out for lack of room.
                 Column(

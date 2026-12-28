@@ -65,10 +65,19 @@ class Speaker(context: Context) : TextToSpeech.OnInitListener {
     private var ready = false
     private val tts = TextToSpeech(context.applicationContext, this)
 
+    /** True while a voice is talking, so Nova's chest light can glow along. */
+    val speaking = kotlinx.coroutines.flow.MutableStateFlow(false)
+
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
             tts.language = Locale.US
             tts.setSpeechRate(0.95f)
+            tts.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) { speaking.value = true }
+                override fun onDone(utteranceId: String?) { speaking.value = false }
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) { speaking.value = false }
+            })
             ready = true
         }
     }

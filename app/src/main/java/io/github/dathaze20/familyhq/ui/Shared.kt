@@ -39,6 +39,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
@@ -136,7 +138,7 @@ fun WeatherChip(weather: Weather?, haptics: Haptics, compact: Boolean = false, o
             .clickable { haptics.tap(); onClick() }
             .padding(horizontal = if (compact) 10.dp else 12.dp, vertical = 6.dp),
     ) {
-        Text(weather?.emoji ?: "🌤️", fontSize = 22.sp)
+        WeatherBall(weather, if (compact) 40.dp else 54.dp)
         if (!compact) {
             Spacer(Modifier.width(6.dp))
             Column {
@@ -254,5 +256,81 @@ fun EmojiAvatarPicker(color: Color, current: String?, haptics: Haptics, onPick: 
                 }
             }
         }
+    }
+}
+
+
+/**
+ * A glass ball with the weather happening inside: rain falls, snow drifts, the sun glows and
+ * turns, clouds float by, lightning flashes in a storm. Day is blue, night is deep violet.
+ */
+@Composable
+fun WeatherBall(weather: Weather?, size: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
+    val sky = weather?.sky ?: io.github.dathaze20.familyhq.data.WeatherRules.Sky.PARTLY
+    val day = weather?.isDay ?: true
+    val t by rememberInfiniteTransition(label = "ball").animateFloat(
+        0f, 1f, infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart), label = "ballT",
+    )
+    val drops = remember { val r = Random(3); List(14) { r.nextFloat() to r.nextFloat() } }
+    androidx.compose.foundation.Canvas(modifier.size(size)) {
+        val rad = this.size.minDimension / 2
+        val c = center
+        val clip = androidx.compose.ui.graphics.Path().apply { addOval(androidx.compose.ui.geometry.Rect(c, rad)) }
+        // The sky inside the glass.
+        drawCircle(
+            androidx.compose.ui.graphics.Brush.verticalGradient(
+                if (!day) listOf(Color(0xFF1B1550), Color(0xFF3B2A86))
+                else when (sky) {
+                    io.github.dathaze20.familyhq.data.WeatherRules.Sky.SUN -> listOf(Color(0xFF3FB6FF), Color(0xFF9BE3FF))
+                    io.github.dathaze20.familyhq.data.WeatherRules.Sky.STORM -> listOf(Color(0xFF2A2F55), Color(0xFF5A5F88))
+                    io.github.dathaze20.familyhq.data.WeatherRules.Sky.SNOW -> listOf(Color(0xFF8FB4E8), Color(0xFFE2F0FF))
+                    else -> listOf(Color(0xFF5B86C9), Color(0xFFB8D3F0))
+                },
+            ),
+            rad, c,
+        )
+        androidx.compose.ui.graphics.drawscope.clipPath(clip) {
+            val showSun = sky == io.github.dathaze20.familyhq.data.WeatherRules.Sky.SUN || sky == io.github.dathaze20.familyhq.data.WeatherRules.Sky.PARTLY
+            if (showSun) {
+                val sc = Offset(c.x - rad * 0.25f, c.y - rad * 0.2f)
+                if (day) {
+                    drawCircle(Brush.radialGradient(listOf(HQ.Gold.copy(alpha = 0.6f), Color.Transparent), sc, rad * (0.75f + 0.08f * kotlin.math.sin(t * 6.283f))), rad, sc)
+                    drawCircle(Color(0xFFFFE066), rad * 0.32f, sc)
+                } else {
+                    drawCircle(Color(0xFFF4F1D0), rad * 0.28f, sc)
+                    drawCircle(Color(0xFF2B2070), rad * 0.24f, Offset(sc.x + rad * 0.12f, sc.y - rad * 0.06f))
+                }
+            }
+            val cloudy = sky != io.github.dathaze20.familyhq.data.WeatherRules.Sky.SUN
+            if (cloudy) {
+                val drift = (t * 2f - 1f) * rad * 0.15f
+                val cy = c.y + rad * 0.05f
+                val cloud = if (sky == io.github.dathaze20.familyhq.data.WeatherRules.Sky.STORM) Color(0xFF8C90AE) else Color.White.copy(alpha = 0.95f)
+                drawCircle(cloud, rad * 0.30f, Offset(c.x - rad * 0.22f + drift, cy))
+                drawCircle(cloud, rad * 0.38f, Offset(c.x + rad * 0.08f + drift, cy - rad * 0.12f))
+                drawCircle(cloud, rad * 0.28f, Offset(c.x + rad * 0.38f + drift, cy + rad * 0.02f))
+                drawRect(cloud, Offset(c.x - rad * 0.22f + drift, cy), androidx.compose.ui.geometry.Size(rad * 0.62f, rad * 0.30f))
+            }
+            when (sky) {
+                io.github.dathaze20.familyhq.data.WeatherRules.Sky.RAIN, io.github.dathaze20.familyhq.data.WeatherRules.Sky.STORM -> drops.forEach { (x, y) ->
+                    val yy = ((y + t) % 1f)
+                    val p = Offset(c.x - rad + x * rad * 2, c.y + rad * 0.2f + yy * rad * 0.9f)
+                    drawLine(Color(0xFF7FD8FF), p, Offset(p.x - rad * 0.04f, p.y + rad * 0.14f), strokeWidth = rad * 0.06f)
+                }
+                io.github.dathaze20.familyhq.data.WeatherRules.Sky.SNOW -> drops.forEach { (x, y) ->
+                    val yy = ((y + t * 0.5f) % 1f)
+                    val sway = kotlin.math.sin((t + x) * 6.283f) * rad * 0.06f
+                    drawCircle(Color.White, rad * 0.06f, Offset(c.x - rad + x * rad * 2 + sway, c.y - rad + yy * rad * 2))
+                }
+                io.github.dathaze20.familyhq.data.WeatherRules.Sky.FOG -> repeat(3) { i ->
+                    drawRect(Color.White.copy(alpha = 0.35f), Offset(c.x - rad + ((t + i * 0.3f) % 1f) * rad * 0.4f - rad * 0.2f, c.y - rad * 0.2f + i * rad * 0.3f), androidx.compose.ui.geometry.Size(rad * 1.8f, rad * 0.12f))
+                }
+                else -> {}
+            }
+            if (sky == io.github.dathaze20.familyhq.data.WeatherRules.Sky.STORM && t in 0.05f..0.12f) drawCircle(Color.White.copy(alpha = 0.6f), rad, c)
+        }
+        // The glass: a rim and a shiny highlight.
+        drawCircle(Color.White.copy(alpha = 0.55f), rad - 1f, c, style = androidx.compose.ui.graphics.drawscope.Stroke(width = rad * 0.07f))
+        drawOval(Color.White.copy(alpha = 0.45f), Offset(c.x - rad * 0.55f, c.y - rad * 0.78f), androidx.compose.ui.geometry.Size(rad * 0.7f, rad * 0.32f))
     }
 }
