@@ -68,22 +68,43 @@ class Speaker(context: Context) : TextToSpeech.OnInitListener {
     /** True while a voice is talking, so Nova's chest light can glow along. */
     val speaking = kotlinx.coroutines.flow.MutableStateFlow(false)
 
+    /** What's being read and which word is being said right now, so the words can light up. */
+    data class Reading(val text: String, val start: Int, val end: Int)
+    val reading = kotlinx.coroutines.flow.MutableStateFlow<Reading?>(null)
+    @Volatile private var current = ""
+
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
             tts.language = Locale.US
             tts.setSpeechRate(0.95f)
+            // The most natural voice the phone has, a touch brighter so Nova sounds friendly.
+            runCatching {
+                val best = tts.voices
+                    ?.filter { it.locale.language == "en" && !it.features.contains(android.speech.tts.TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
+                    ?.sortedWith(compareByDescending<android.speech.tts.Voice> { it.locale.country == "US" }.thenByDescending { it.quality }.thenBy { it.latency })
+                    ?.firstOrNull()
+                if (best != null) tts.voice = best
+            }
+            tts.setPitch(1.12f)
             tts.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
-                override fun onStart(utteranceId: String?) { speaking.value = true }
-                override fun onDone(utteranceId: String?) { speaking.value = false }
+                override fun onStart(utteranceId: String?) { speaking.value = true; reading.value = Reading(current, 0, 0) }
+                override fun onDone(utteranceId: String?) { speaking.value = false; reading.value = null }
+                // Each word as it's spoken: lights it up on screen, like lyrics following along.
+                override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
+                    reading.value = Reading(current, start, end)
+                }
                 @Deprecated("Deprecated in Java")
-                override fun onError(utteranceId: String?) { speaking.value = false }
+                override fun onError(utteranceId: String?) { speaking.value = false; reading.value = null }
             })
             ready = true
         }
     }
 
     fun say(text: String) {
-        if (ready) tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "familyhq")
+        if (ready) {
+            current = text
+            tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "familyhq")
+        }
     }
 
     fun shutdown() {

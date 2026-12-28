@@ -98,6 +98,12 @@ object GlassArt {
         "📜" to R.drawable.glass_history,
     )
 
+    /** One emoji per glass picture, for the picture picker (chores first). */
+    val choices: List<String> = listOf(
+        "🪥", "🛏", "🧼", "🥣", "👕", "👖", "👟", "🎒", "🧹", "🌅", "🚀", "🎮",
+        "✅", "🎁", "🎯", "🗓", "🎨", "🕐", "🌤", "🧊", "❄", "🥫", "📝",
+    )
+
     /** The glass picture for an emoji, or null. Ignores the invisible "show as color" marker. */
     fun of(emoji: String): Int? = byEmoji[emoji.trim().replace("\uFE0F", "")]
 }

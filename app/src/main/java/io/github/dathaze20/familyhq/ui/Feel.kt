@@ -163,3 +163,56 @@ fun CelebrationLayer(c: Celebrate) {
         }
     }
 }
+
+
+/**
+ * Words that light up as they're read, like song lyrics following along. [part] is where this text
+ * sits inside what's being read ([offset] = its first letter's position); words already said stay
+ * bright, the word being said glows, the rest wait dimmed. Sizes itself to fit like [FitText].
+ */
+@Composable
+fun KaraokeText(
+    text: String,
+    style: TextStyle,
+    reading: Speaker.Reading?,
+    whole: String,
+    offset: Int,
+    glow: Color,
+    modifier: Modifier = Modifier,
+    color: Color = HQ.TextPrimary,
+    maxLines: Int = 1,
+    textAlign: TextAlign? = null,
+    minScale: Float = 0.55f,
+) {
+    var scale by remember(text, style) { mutableFloatStateOf(1f) }
+    var ready by remember(text, style) { mutableStateOf(false) }
+    val active = reading != null && reading.text == whole
+    val said = if (active) (reading!!.start - offset).coerceIn(0, text.length) else 0
+    val wordEnd = if (active) (reading!!.end - offset).coerceIn(0, text.length) else 0
+    val shown = androidx.compose.ui.text.buildAnnotatedString {
+        append(text)
+        if (active) {
+            addStyle(androidx.compose.ui.text.SpanStyle(color = color), 0, said)
+            if (wordEnd > said) {
+                addStyle(androidx.compose.ui.text.SpanStyle(color = Color.White, background = glow.copy(alpha = 0.55f), fontWeight = androidx.compose.ui.text.font.FontWeight.Black), said, wordEnd)
+            }
+            addStyle(androidx.compose.ui.text.SpanStyle(color = color.copy(alpha = 0.45f)), wordEnd, text.length)
+        }
+    }
+    Text(
+        shown,
+        style = style.copy(
+            fontSize = style.fontSize * scale,
+            lineHeight = if (style.lineHeight.isSp) style.lineHeight * scale else style.lineHeight,
+        ),
+        color = color,
+        maxLines = maxLines,
+        softWrap = maxLines > 1,
+        overflow = if (scale <= minScale) TextOverflow.Ellipsis else TextOverflow.Clip,
+        textAlign = textAlign,
+        modifier = modifier.drawWithContent { if (ready) drawContent() },
+        onTextLayout = { r ->
+            if (r.hasVisualOverflow && scale > minScale) scale = (scale * 0.9f).coerceAtLeast(minScale) else ready = true
+        },
+    )
+}

@@ -61,6 +61,26 @@ fun AppRoot(vm: AppViewModel) {
     val strokes by vm.strokes.collectAsState()
     val drawings by vm.drawings.collectAsState()
 
+    // Walkie messages from the other phone play by themselves (with the radio beep) while the
+    // app is open, on any screen.
+    val radio by vm.radio.collectAsState()
+    val radioPrefs = remember { widgetContext0(vm) }
+    androidx.compose.runtime.LaunchedEffect(radio) {
+        val last = radioPrefs.getLong("played", -1L)
+        val incoming = radio.filter { it.device != vm.deviceId }
+        val newest = incoming.maxOfOrNull { it.at } ?: return@LaunchedEffect
+        if (last < 0) { radioPrefs.edit().putLong("played", newest).apply(); return@LaunchedEffect }
+        val fresh = incoming.filter { it.at > last }.sortedBy { it.at }
+        if (fresh.isEmpty()) return@LaunchedEffect
+        radioPrefs.edit().putLong("played", newest).apply()
+        if (!io.github.dathaze20.familyhq.JobAlerts.appVisible || voice == null) return@LaunchedEffect
+        val msg = fresh.last()
+        radioBeep()
+        kotlinx.coroutines.delay(350)
+        party.small("🎙 " + msg.name)
+        voice.play(msg.clip)
+    }
+
     // Keep the home screen widget current: the next family event and the family goal.
     val widgetContext = androidx.compose.ui.platform.LocalContext.current
     val (widgetGoal, widgetProgress) = rememberTeamGoal(vm)
@@ -138,6 +158,7 @@ fun AppRoot(vm: AppViewModel) {
 
                 is Screen.Calendar -> CalendarScreen(vm, events, today, s.back, s.parent, haptics)
                 is Screen.Weather -> WeatherScreen(vm, weather, family, s.back, haptics, speaker)
+                is Screen.Walkie -> WalkieScreen(vm, members, s.back, haptics)
                 is Screen.Kitchen -> KitchenScreen(vm, kitchen, grocery, s.back, s.parent, haptics)
                 is Screen.Draw -> {
                     // Whoever opened the board is the artist: the kid or parent whose screen it came from.
@@ -183,3 +204,7 @@ private fun GoBack(vm: AppViewModel) {
     LaunchedEffect(Unit) { vm.go(Screen.Picker) }
     LoadingScreen()
 }
+
+
+private fun widgetContext0(vm: AppViewModel) =
+    vm.getApplication<android.app.Application>().getSharedPreferences("family_hq_radio", android.content.Context.MODE_PRIVATE)

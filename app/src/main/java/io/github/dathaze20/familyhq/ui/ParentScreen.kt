@@ -207,7 +207,7 @@ fun ParentScreen(
                         Triple("🗓️", "Calendar", Screen.Calendar(here, parent = true)),
                         Triple("🧊", "Kitchen", Screen.Kitchen(here, parent = true)),
                         Triple("🎨", "Draw", Screen.Draw(here, parent = true)),
-                        Triple("🌤️", "Weather", Screen.Weather(here)),
+                        Triple("📻", "Walkie", Screen.Walkie(here)),
                     ).forEach { (emoji, label, target) ->
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -779,7 +779,7 @@ private fun RoutineTab(vm: AppViewModel, kids: List<Member>, tasks: List<Task>, 
                         )
                     }
                     IconButton(onClick = { haptics.tick(); voiceFor = t }) {
-                        Icon(Icons.Filled.Mic, contentDescription = if (t.voice != null) "Your voice note" else "Record a voice note", tint = if (t.voice != null) HQ.Pink else HQ.Outline)
+                        Icon(Icons.Filled.Mic, contentDescription = if (t.voice != null) "Your voice note" else "Record a voice note", tint = if (t.voice != null) HQ.Pink else HQ.Cyan)
                     }
                     if (!Routines.isFree(routine)) {
                         IconButton(onClick = { haptics.tick(); vm.setTaskPhoto(t.id, !t.needsPhoto) }) {
@@ -874,12 +874,29 @@ private fun TaskDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GlassOrEmoji(emoji, 52.dp, Modifier.align(Alignment.CenterVertically))
                     OutlinedTextField(value = emoji, onValueChange = { emoji = it.take(4) }, label = { Text("Emoji") }, singleLine = true, modifier = Modifier.weight(1f))
                     if (!free) {
                         OutlinedTextField(
                             value = amount, onValueChange = { amount = it.take(7) }, label = { Text("Earns") }, singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1.3f),
                         )
+                    }
+                }
+                // Pick the card's picture: any of the glass pictures (or type an emoji above).
+                Text("Pick a picture", style = MaterialTheme.typography.labelMedium, color = HQ.TextSecondary)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    GlassArt.choices.forEach { e ->
+                        val on = GlassArt.of(emoji) == GlassArt.of(e)
+                        Box(
+                            Modifier
+                                .size(52.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (on) HQ.Cyan.copy(alpha = 0.3f) else HQ.SurfaceRaised)
+                                .border(if (on) 2.dp else 0.dp, if (on) HQ.Cyan else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(14.dp))
+                                .clickable { emoji = e },
+                            contentAlignment = Alignment.Center,
+                        ) { GlassOrEmoji(e, 40.dp) }
                     }
                 }
                 OutlinedTextField(

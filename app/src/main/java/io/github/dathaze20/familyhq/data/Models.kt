@@ -324,3 +324,7 @@ object Teamwork {
         Triple("🎳", "Bowling", 50),
     )
 }
+
+
+/** One walkie-talkie message: who talked, the clip, when, and which phone sent it. */
+data class RadioMessage(val id: String, val from: String, val name: String, val clip: String, val at: Long, val device: String)

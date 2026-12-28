@@ -105,6 +105,7 @@ fun PickerScreen(
                 // Weather lives in the glass ball up top; the kitchen is parents-only. The family goal goes here.
                 { mm -> Tile("🎁", "Family goal", null, HQ.Pink, haptics, mm) { showGoal = true } },
                 { mm -> Tile("🎨", "Draw", null, HQ.Pink, haptics, mm) { vm.go(Screen.Draw(Screen.Picker, parent = false)) } },
+                { mm -> Tile("📻", "Walkie", null, HQ.Orange, haptics, mm) { vm.go(Screen.Walkie(Screen.Picker)) } },
             )
             if (vertical) {
                 Column(m, verticalArrangement = Arrangement.spacedBy(10.dp)) { items.forEach { it(Modifier.weight(1f).fillMaxWidth()) } }

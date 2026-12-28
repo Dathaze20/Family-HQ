@@ -339,6 +339,7 @@ fun KidHomeScreen(
         { m -> Tile("🎯", "Goals", goal?.let { "${(Goals.progress(balance, it) * 100).toInt()}%" }, HQ.Gold, haptics, m) { vm.go(Screen.Goals(kid.id)) } },
         { m -> Tile("🎁", "Family goal", null, HQ.Pink, haptics, m) { showGoal = true } },
         { m -> Tile("🎨", "Draw", null, HQ.Pink, haptics, m) { vm.go(Screen.Draw(here, parent = false)) } },
+        { m -> Tile("📻", "Walkie", null, HQ.Orange, haptics, m) { vm.go(Screen.Walkie(here)) } },
     )
     val grid: @Composable (Modifier, Int) -> Unit = { m, cols ->
         BoxWithConstraints(m.fillMaxWidth()) {
@@ -719,10 +720,13 @@ private fun TaskCard(
             GlassOrEmoji(task.emoji, (emojiSp * 1.4f).dp)
         }
         Spacer(Modifier.height(10.dp))
-        FitText(task.title, MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center, maxLines = 2)
+        // As Nova reads the step, each word lights up when it's said.
+        val reading by speaker.reading.collectAsState()
+        val whole = task.title + ". " + task.detail
+        KaraokeText(task.title, MaterialTheme.typography.headlineMedium, reading, whole, 0, color, textAlign = TextAlign.Center, maxLines = 2)
         if (task.detail.isNotBlank()) {
             Spacer(Modifier.height(6.dp))
-            FitText(task.detail, MaterialTheme.typography.bodyLarge, color = HQ.TextSecondary, textAlign = TextAlign.Center, maxLines = 5)
+            KaraokeText(task.detail, MaterialTheme.typography.bodyLarge, reading, whole, task.title.length + 2, color, color = if (reading?.text == whole) HQ.TextPrimary else HQ.TextSecondary, textAlign = TextAlign.Center, maxLines = 5)
         }
         Spacer(Modifier.height(14.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {

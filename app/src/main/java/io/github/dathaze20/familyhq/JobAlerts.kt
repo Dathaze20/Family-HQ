@@ -67,6 +67,40 @@ object JobAlerts {
         notify(context, fresh, waiting.size)
     }
 
+    /** Pings for walkie messages from other phones that this phone hasn't heard yet (app not on screen). */
+    @Synchronized
+    fun onRadio(context: Context, incoming: List<io.github.dathaze20.familyhq.data.RadioMessage>) {
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val last = p.getLong("radioAt", -1L)
+        val newest = incoming.maxOfOrNull { it.at } ?: return
+        if (last < 0) { p.edit().putLong("radioAt", newest).apply(); return }
+        val fresh = incoming.filter { it.at > last }
+        if (fresh.isEmpty()) return
+        p.edit().putLong("radioAt", newest).apply()
+        if (appVisible || !canNotify(context)) return
+        val nm = context.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("radio", "Walkie-talkie", NotificationManager.IMPORTANCE_HIGH))
+        val who = fresh.map { it.name }.distinct().joinToString(" & ")
+        val note = NotificationCompat.Builder(context, "radio")
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setContentTitle("🎙 $who sent a walkie message")
+            .setContentText("Tap to listen")
+            .setAutoCancel(true)
+            .setContentIntent(openApp(context))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .build()
+        runCatching { NotificationManagerCompat.from(context).notify(4202, note) }
+    }
+
+    private fun canNotify(context: Context) = Build.VERSION.SDK_INT < 33 ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    private fun openApp(context: Context) = PendingIntent.getActivity(
+        context, 0,
+        Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
     private fun notify(context: Context, fresh: List<Waiting>, total: Int) {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -117,6 +151,11 @@ class PendingCheckWorker(context: Context, params: WorkerParameters) : Coroutine
                 JobAlerts.Waiting(it.id, names[it.getString("kidId")] ?: "A kid", it.getString("title") ?: "a job", it.getString("emoji") ?: "")
             }
             JobAlerts.onWaiting(applicationContext, waiting)
+            val device = applicationContext.getSharedPreferences("family_hq_device", Context.MODE_PRIVATE).getString("id", "") ?: ""
+            val radio = fam.collection("cheers").whereEqualTo("kind", "radio").get().await().documents.map {
+                io.github.dathaze20.familyhq.data.RadioMessage(it.id, it.getString("from") ?: "", it.getString("name") ?: "", "", it.getLong("sent") ?: 0L, it.getString("device") ?: "")
+            }.filter { it.device != device }
+            JobAlerts.onRadio(applicationContext, radio)
             Result.success()
         }.getOrElse { Result.retry() }
     }

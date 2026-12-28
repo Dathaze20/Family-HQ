@@ -71,6 +71,30 @@ class FamilyRepository(
             TeamworkEntry(d.id, d.getString("by") ?: "", d.getString("title") ?: "", d.getString("emoji") ?: "⭐", d.getString("date") ?: "")
         }
 
+    // Walkie-talkie messages share the high-fives collection (marked kind "radio" and born "seen",
+    // so they never show up as high-fives). That way they work with the rules already published.
+    fun radio(fid: String): Flow<List<RadioMessage>> =
+        queryFlow(family(fid).collection("cheers").whereEqualTo("kind", "radio")) { d ->
+            RadioMessage(d.id, d.getString("from") ?: "", d.getString("name") ?: "", d.getString("clip") ?: "", d.getLong("sent") ?: 0L, d.getString("device") ?: "")
+        }
+
+    suspend fun sendRadio(fid: String, from: String, name: String, clip: String, device: String) {
+        family(fid).collection("cheers").document().set(
+            mapOf(
+                "kind" to "radio", "seen" to true, "from" to from, "to" to "", "emoji" to "🎙",
+                "name" to name, "clip" to clip, "device" to device, "sent" to System.currentTimeMillis(), "at" to FieldValue.serverTimestamp(),
+            ),
+        ).await()
+    }
+
+    /** Walkie messages clear themselves after a day so the family's storage never fills up. */
+    suspend fun deleteRadio(fid: String, ids: List<String>) {
+        if (ids.isEmpty()) return
+        val batch = db.batch()
+        ids.forEach { batch.delete(family(fid).collection("cheers").document(it)) }
+        batch.commit().await()
+    }
+
     fun cheers(fid: String): Flow<List<Cheer>> =
         queryFlow(family(fid).collection("cheers").whereEqualTo("seen", false)) { d ->
             Cheer(d.id, d.getString("from") ?: "", d.getString("to") ?: "", d.getString("emoji") ?: "🙌", false)

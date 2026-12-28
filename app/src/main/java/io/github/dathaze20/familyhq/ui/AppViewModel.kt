@@ -10,6 +10,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import io.github.dathaze20.familyhq.FamilyHqApp
 import io.github.dathaze20.familyhq.auth.GoogleSignIn
 import io.github.dathaze20.familyhq.data.Completion
+import io.github.dathaze20.familyhq.data.RadioMessage
 import io.github.dathaze20.familyhq.data.EventKind
 import io.github.dathaze20.familyhq.data.FamilyEvent
 import io.github.dathaze20.familyhq.data.GroceryItem
@@ -56,6 +57,7 @@ sealed interface Screen {
     /** Shared rooms. [back] is where the back arrow returns; [parent] unlocks editing. */
     data class Calendar(val back: Screen, val parent: Boolean) : Screen
     data class Weather(val back: Screen) : Screen
+    data class Walkie(val back: Screen) : Screen
     data class Kitchen(val back: Screen, val parent: Boolean) : Screen
     data class Draw(val back: Screen, val parent: Boolean) : Screen
 }
@@ -183,6 +185,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun sendCheer(from: String, to: String, emoji: String) = familyWork { r, f -> r.sendCheer(f, from, to, emoji) }
 
     fun markCheersSeen(ids: List<String>) = familyWork { r, f -> r.markCheersSeen(f, ids) }
+
+    // ---------- walkie-talkie ----------
+
+    /** This phone's own id, so it doesn't play back its own messages. */
+    val deviceId: String = getApplication<Application>().getSharedPreferences("family_hq_device", android.content.Context.MODE_PRIVATE).let { p ->
+        p.getString("id", null) ?: java.util.UUID.randomUUID().toString().also { p.edit().putString("id", it).apply() }
+    }
+
+    val radio: StateFlow<List<RadioMessage>> = perFamily(emptyList()) { r, f -> r.radio(f).map { l -> l.sortedBy { it.at } } }
+
+    fun sendRadio(from: String, name: String, clip: String) = familyWork { r, f -> r.sendRadio(f, from, name, clip, deviceId) }
+
+    init {
+        // Clear walkie messages older than a day, and ping when one arrives with the app in the background.
+        viewModelScope.launch {
+            radio.collect { list ->
+                val old = list.filter { System.currentTimeMillis() - it.at > 24L * 60 * 60 * 1000 }.map { it.id }
+                if (old.isNotEmpty()) familyWork { r, f -> r.deleteRadio(f, old) }
+                io.github.dathaze20.familyhq.JobAlerts.onRadio(getApplication(), list.filter { it.device != deviceId })
+            }
+        }
+    }
 
     val drawings: StateFlow<List<io.github.dathaze20.familyhq.data.Drawing>> = perFamily(emptyList()) { r, f -> r.drawings(f) }
 
