@@ -50,6 +50,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -84,6 +87,13 @@ private val Inks = listOf(Color.White, HQ.Cyan, HQ.Violet, HQ.Pink, HQ.Gold, HQ.
 private const val ERASER = 8
 private val Widths = listOf(5f, 10f, 22f)
 
+/** Pen kinds ride along in the saved color number (kind * 100 + color), so old lines stay plain markers. */
+private const val MARKER = 0
+private const val NEON = 1
+private const val GLITTER = 2
+private fun inkOf(code: Int) = Inks[(code % 100).mod(Inks.size)]
+private fun penOf(code: Int) = (code / 100).coerceIn(0, 2)
+
 /**
  * A shared family board. Every phone signed in to the family sees each line appear live.
  * Pen and eraser, undo your own last line, save a finished drawing to the family gallery (and to
@@ -111,6 +121,7 @@ fun DrawScreen(
     val party = LocalCelebrate.current
     val me = artist?.id ?: "family"
     var ink by remember { mutableIntStateOf(1) }
+    var pen by remember { mutableIntStateOf(NEON) }
     var erasing by remember { mutableStateOf(false) }
     var width by remember { mutableFloatStateOf(Widths[1]) }
     var askClear by remember { mutableStateOf(false) }
@@ -154,7 +165,7 @@ fun DrawScreen(
             Canvas(
                 Modifier
                     .fillMaxSize()
-                    .pointerInput(ink, width, erasing, strokes) {
+                    .pointerInput(ink, pen, width, erasing, strokes) {
                         val w = size.width.toFloat().coerceAtLeast(1f)
                         val h = size.height.toFloat().coerceAtLeast(1f)
                         fun eraseAt(p: Offset) {
@@ -185,7 +196,7 @@ fun DrawScreen(
                                 } else {
                                     val pts = simplify(live.toList()).flatMap { listOf(it.x / w, it.y / h) }
                                     if (pts.size >= 2) {
-                                        vm.addStroke(ink, penWidth / w, pts.map { (it * 10000).toInt() / 10000f }, me)
+                                        vm.addStroke(pen * 100 + ink, penWidth / w, pts.map { (it * 10000).toInt() / 10000f }, me)
                                         haptics.tick()
                                         saved = false
                                         lastErased = emptyList()
@@ -199,9 +210,9 @@ fun DrawScreen(
             ) {
                 shown.forEach { s ->
                     val pts = s.points.chunked(2).filter { it.size == 2 }.map { Offset(it[0] * size.width, it[1] * size.height) }
-                    drawLine(pts, Inks[s.colorIndex.mod(Inks.size)], s.width * size.width)
+                    drawPen(pts, inkOf(s.colorIndex), s.width * size.width, penOf(s.colorIndex), s.id.hashCode())
                 }
-                drawLine(live.toList(), Inks[ink], penWidth)
+                drawPen(live.toList(), Inks[ink], penWidth, pen, 7)
                 eraserAt?.let { p ->
                     drawCircle(Color.White.copy(alpha = 0.18f), eraserRadius, p)
                     drawCircle(Color.White.copy(alpha = 0.8f), eraserRadius, p, style = Stroke(width = 3f))
@@ -263,11 +274,31 @@ fun DrawScreen(
             }
         }
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+            // Pen kinds: plain marker, glowing neon, sparkly glitter.
+            listOf(MARKER to "Marker", NEON to "Neon", GLITTER to "Glitter").forEach { (k, label) ->
+                val on = pen == k && !erasing
+                Box(
+                    Modifier
+                        .weight(1.3f)
+                        .height(42.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (on) Inks[ink].copy(alpha = 0.22f) else HQ.Surface)
+                        .border(if (on) 2.dp else 1.dp, if (on) Inks[ink] else HQ.Outline, RoundedCornerShape(14.dp))
+                        .clickable { haptics.tick(); pen = k; erasing = false },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    FitText(
+                        when (k) { NEON -> "✨ $label"; GLITTER -> "💫 $label"; else -> label },
+                        MaterialTheme.typography.labelLarge,
+                        color = if (on) HQ.TextPrimary else HQ.TextSecondary,
+                    )
+                }
+            }
             Widths.forEach { w ->
                 Box(
                     Modifier
-                        .weight(1f)
+                        .weight(0.8f)
                         .height(42.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .background(if (w == width) HQ.SurfaceRaised else HQ.Surface)
@@ -348,16 +379,19 @@ private fun GalleryView(vm: AppViewModel, drawings: List<Drawing>, parent: Boole
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.weight(1f),
             ) {
-                items(drawings, key = { it.id }) { d ->
+                itemsIndexed(drawings, key = { _, d -> d.id }) { i, d ->
                     val img = remember(d.id) { decodeImage(d.thumb) }
                     val c = HQ.profileColor(d.byColor)
+                    // The gallery is a wall: each drawing hangs a little crooked in a glowing frame,
+                    // with a pin at the top.
+                    Box(Modifier.graphicsLayer { rotationZ = if (i % 2 == 0) -2.5f else 2f }.padding(top = 6.dp)) {
                     Column(
                         Modifier
-                            .clip(RoundedCornerShape(18.dp))
+                            .clip(RoundedCornerShape(10.dp))
                             .background(HQ.Glass)
-                            .border(1.dp, c.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+                            .border(4.dp, androidx.compose.ui.graphics.Brush.linearGradient(listOf(c, HQ.Gold, c)), RoundedCornerShape(10.dp))
                             .clickable { haptics.tap(); open = d }
-                            .padding(8.dp),
+                            .padding(10.dp),
                     ) {
                         if (img != null) {
                             Image(img, contentDescription = "Drawing by ${d.byName}", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().aspectRatio(0.75f).clip(RoundedCornerShape(12.dp)))
@@ -365,6 +399,8 @@ private fun GalleryView(vm: AppViewModel, drawings: List<Drawing>, parent: Boole
                         Spacer(Modifier.height(6.dp))
                         FitText("by ${d.byName}", MaterialTheme.typography.labelLarge, color = c)
                         FitText(dateLabel(d.at), MaterialTheme.typography.labelSmall, color = HQ.TextSecondary)
+                    }
+                    Box(Modifier.align(Alignment.TopCenter).offset(y = (-6).dp).size(14.dp).clip(CircleShape).background(HQ.Red).border(2.dp, Color.White.copy(alpha = 0.7f), CircleShape))
                     }
                 }
             }
@@ -432,7 +468,9 @@ private fun renderBoard(strokes: List<BoardStroke>, w: Int, h: Int): Bitmap {
     strokes.forEach { s ->
         val pts = s.points.chunked(2).filter { it.size == 2 }.map { it[0] * w to it[1] * h }
         if (pts.isEmpty()) return@forEach
-        paint.color = Inks[s.colorIndex.mod(Inks.size)].toArgb()
+        val kind = penOf(s.colorIndex)
+        val col = inkOf(s.colorIndex)
+        paint.color = col.toArgb()
         paint.strokeWidth = s.width * w
         if (pts.size == 1) {
             paint.style = android.graphics.Paint.Style.FILL
@@ -447,7 +485,25 @@ private fun renderBoard(strokes: List<BoardStroke>, w: Int, h: Int): Bitmap {
             }
             lineTo(pts.last().first, pts.last().second)
         }
-        c.drawPath(path, paint)
+        when (kind) {
+            NEON -> {
+                // Soft halo, then the color, then a bright core: a glowing tube.
+                val base = paint.strokeWidth
+                paint.color = col.copy(alpha = 0.22f).toArgb(); paint.strokeWidth = base * 3f; c.drawPath(path, paint)
+                paint.color = col.copy(alpha = 0.45f).toArgb(); paint.strokeWidth = base * 1.8f; c.drawPath(path, paint)
+                paint.color = col.toArgb(); paint.strokeWidth = base; c.drawPath(path, paint)
+                paint.color = Color.White.copy(alpha = 0.85f).toArgb(); paint.strokeWidth = base * 0.4f; c.drawPath(path, paint)
+            }
+            GLITTER -> {
+                paint.color = col.copy(alpha = 0.75f).toArgb(); c.drawPath(path, paint)
+                val dot = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+                sparkles(pts.map { Offset(it.first, it.second) }, paint.strokeWidth, s.id.hashCode()).forEach { (p, r, white) ->
+                    dot.color = (if (white) Color.White else HQ.Gold).toArgb()
+                    c.drawCircle(p.x, p.y, r, dot)
+                }
+            }
+            else -> c.drawPath(path, paint)
+        }
     }
     return bmp
 }
@@ -515,4 +571,36 @@ private fun EraserIcon() {
             drawRoundRect(Color.White, Offset(left, top), androidx.compose.ui.geometry.Size(w, h), r, style = Stroke(width = 2.5f))
         }
     }
+}
+
+/** Draws one line in its pen kind: marker as is, neon with a glow and bright core, glitter with sparkles. */
+private fun DrawScope.drawPen(pts: List<Offset>, color: Color, w: Float, kind: Int, seed: Int) {
+    when (kind) {
+        NEON -> {
+            drawLine(pts, color.copy(alpha = 0.22f), w * 3f)
+            drawLine(pts, color.copy(alpha = 0.45f), w * 1.8f)
+            drawLine(pts, color, w)
+            drawLine(pts, Color.White.copy(alpha = 0.85f), w * 0.4f)
+        }
+        GLITTER -> {
+            drawLine(pts, color.copy(alpha = 0.75f), w)
+            sparkles(pts, w, seed).forEach { (p, r, white) -> drawCircle(if (white) Color.White else HQ.Gold, r, p) }
+        }
+        else -> drawLine(pts, color, w)
+    }
+}
+
+/** Sparkle dots scattered along a line, the same every time for the same line (seeded). */
+private fun sparkles(pts: List<Offset>, w: Float, seed: Int): List<Triple<Offset, Float, Boolean>> {
+    if (pts.isEmpty()) return emptyList()
+    val rnd = java.util.Random(seed.toLong())
+    val out = ArrayList<Triple<Offset, Float, Boolean>>()
+    pts.forEachIndexed { i, p ->
+        if (i % 2 == 0) {
+            val dx = (rnd.nextFloat() - 0.5f) * w * 1.4f
+            val dy = (rnd.nextFloat() - 0.5f) * w * 1.4f
+            out += Triple(Offset(p.x + dx, p.y + dy), w * (0.10f + rnd.nextFloat() * 0.16f), rnd.nextBoolean())
+        }
+    }
+    return out
 }

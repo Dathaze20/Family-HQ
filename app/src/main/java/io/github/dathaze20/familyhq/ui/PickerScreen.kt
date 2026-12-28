@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.animation.core.animateFloat
@@ -163,7 +164,10 @@ fun PickerScreen(
                 if (!showNova) {
                     FitText(greeting() + ". Who's here?", MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center, maxLines = 1)
                 } else {
-                    NovaSays(novaGreeting(), greeting() + "! Who's here?", novaH, onTap = { haptics.tap() })
+                    // Poke Nova: his bubble answers for a moment, then goes back to the greeting.
+                    var said by remember { mutableStateOf<String?>(null) }
+                    LaunchedEffect(said) { if (said != null) { kotlinx.coroutines.delay(2500); said = null } }
+                    NovaSays(novaGreeting(), said ?: (greeting() + "! Who's here?"), novaH, onTap = { part -> haptics.tap(); said = novaLine(part) })
                 }
                 // Rows built by hand: unlike a flow layout, nothing is ever left out for lack of room.
                 Column(

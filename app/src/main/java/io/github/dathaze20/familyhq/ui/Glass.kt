@@ -35,6 +35,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -111,6 +115,25 @@ fun GlassOrEmoji(emoji: String, size: Dp, modifier: Modifier = Modifier) {
 
 enum class NovaMood { WAVE, CHEER, THINK, SLEEP }
 
+/** Where Nova was touched. Each part reacts in its own way. */
+enum class NovaPart { HEAD, ARM, BELLY, FEET }
+
+/** What Nova says when poked there (shown in his bubble or read aloud). */
+fun novaLine(part: NovaPart): String = when (part) {
+    NovaPart.HEAD -> listOf("Hey, that tickles!", "Whoa, I'm dizzy!", "Beep boop!").random()
+    NovaPart.BELLY -> listOf("Hehe! That's my power button!", "Hahaha, stop!", "Hehe!").random()
+    NovaPart.FEET -> listOf("Boing!", "Wheee!", "Up I go!").random()
+    NovaPart.ARM -> listOf("High five!", "Yay!", "Hi there!").random()
+}
+
+/** Which part a touch landed on, from its spot inside Nova's picture (0..1 across and down). */
+fun novaPartAt(x: Float, y: Float): NovaPart = when {
+    y < 0.50f -> NovaPart.HEAD
+    y > 0.74f -> NovaPart.FEET
+    x < 0.28f || x > 0.72f -> NovaPart.ARM
+    else -> NovaPart.BELLY
+}
+
 /** Nova sleeps at night and waves hello the rest of the day. */
 fun novaGreeting(hour: Int = LocalTime.now().hour): NovaMood = if (hour >= 20 || hour < 6) NovaMood.SLEEP else NovaMood.WAVE
 
@@ -123,7 +146,7 @@ const val NOVA_ASPECT = 0.586f
  * change of pose pops in, and a tap makes Nova hop. A friend, not a pet: no points, no feeding.
  */
 @Composable
-fun Nova(mood: NovaMood, height: Dp, modifier: Modifier = Modifier, onTap: (() -> Unit)? = null) {
+fun Nova(mood: NovaMood, height: Dp, modifier: Modifier = Modifier, onTap: ((NovaPart) -> Unit)? = null) {
     val t = rememberInfiniteTransition(label = "nova")
     val period = when (mood) {
         NovaMood.CHEER -> 420
@@ -134,7 +157,12 @@ fun Nova(mood: NovaMood, height: Dp, modifier: Modifier = Modifier, onTap: (() -
     val beat by t.animateFloat(0f, 1f, infiniteRepeatable(tween(period, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "novaBeat")
     val pop = remember { Animatable(1f) }
     val hop = remember { Animatable(0f) }
+    val wobble = remember { Animatable(0f) }
+    val squish = remember { Animatable(1f) }
+    val chest = remember { Animatable(0f) }
+    var armPose by remember { mutableStateOf<NovaMood?>(null) }
     val scope = rememberCoroutineScope()
+    val shown = armPose ?: mood
     LaunchedEffect(mood) {
         pop.snapTo(0.8f)
         pop.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = 380f))
@@ -155,18 +183,46 @@ fun Nova(mood: NovaMood, height: Dp, modifier: Modifier = Modifier, onTap: (() -
                     NovaMood.SLEEP -> { scaleY = 0.975f + beat * 0.04f; rotationZ = -2f }
                 }
                 translationY += hop.value * h * 0.12f
-                scaleX *= pop.value
-                scaleY *= pop.value
+                rotationZ += wobble.value
+                scaleX *= pop.value * (2f - squish.value)
+                scaleY *= pop.value * squish.value
             }
             .then(
                 if (onTap != null) {
-                    Modifier.clickable(remember { MutableInteractionSource() }, indication = null) {
-                        scope.launch {
-                            hop.snapTo(0f)
-                            hop.animateTo(-1f, tween(140))
-                            hop.animateTo(0f, spring(dampingRatio = 0.35f, stiffness = 500f))
+                    Modifier.pointerInput(Unit) {
+                        detectTapGestures { at ->
+                            val part = novaPartAt(at.x / size.width, at.y / size.height)
+                            scope.launch {
+                                when (part) {
+                                    // Head: a dizzy wobble side to side.
+                                    NovaPart.HEAD -> {
+                                        for (a in listOf(14f, -12f, 9f, -6f, 3f)) wobble.animateTo(a, tween(90))
+                                        wobble.animateTo(0f, tween(120))
+                                    }
+                                    // Belly: a giggly squish and the chest light flashes.
+                                    NovaPart.BELLY -> {
+                                        launch { chest.snapTo(1f); chest.animateTo(0f, tween(900)) }
+                                        squish.animateTo(0.86f, tween(90))
+                                        squish.animateTo(1f, spring(dampingRatio = 0.3f, stiffness = 420f))
+                                    }
+                                    // Feet: a big jump.
+                                    NovaPart.FEET -> {
+                                        hop.snapTo(0f)
+                                        hop.animateTo(-2.6f, tween(220))
+                                        hop.animateTo(0f, spring(dampingRatio = 0.4f, stiffness = 260f))
+                                    }
+                                    // Arms: strike the other pose for a moment.
+                                    NovaPart.ARM -> {
+                                        armPose = if (mood == NovaMood.CHEER) NovaMood.WAVE else NovaMood.CHEER
+                                        hop.animateTo(-0.6f, tween(120))
+                                        hop.animateTo(0f, spring(dampingRatio = 0.4f))
+                                        kotlinx.coroutines.delay(1300)
+                                        armPose = null
+                                    }
+                                }
+                            }
+                            onTap(part)
                         }
-                        onTap()
                     }
                 } else {
                     Modifier
@@ -174,7 +230,7 @@ fun Nova(mood: NovaMood, height: Dp, modifier: Modifier = Modifier, onTap: (() -
             ),
         contentAlignment = Alignment.BottomCenter,
     ) {
-        Crossfade(mood, label = "novaMood") { m ->
+        Crossfade(shown, label = "novaMood") { m ->
             Image(
                 painterResource(
                     when (m) {
@@ -189,12 +245,23 @@ fun Nova(mood: NovaMood, height: Dp, modifier: Modifier = Modifier, onTap: (() -
                 modifier = Modifier.fillMaxSize(),
             )
         }
+        // The chest light flash: a cyan glow over the round light on his chest.
+        if (chest.value > 0f) {
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = height * 0.55f)
+                    .size(height * 0.22f)
+                    .graphicsLayer { alpha = chest.value }
+                    .background(Brush.radialGradient(listOf(Color(0xFF7DF9FF), Color(0x6622E3FF), Color.Transparent))),
+            )
+        }
     }
 }
 
 /** Nova plus a white speech bubble. */
 @Composable
-fun NovaSays(mood: NovaMood, text: String, height: Dp, modifier: Modifier = Modifier, onTap: (() -> Unit)? = null) {
+fun NovaSays(mood: NovaMood, text: String, height: Dp, modifier: Modifier = Modifier, onTap: ((NovaPart) -> Unit)? = null) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
         Nova(mood, height, onTap = onTap)
         Spacer(Modifier.width(8.dp))

@@ -213,13 +213,17 @@ fun KidHomeScreen(
                     else -> NovaMood.WAVE
                 },
                 64.dp,
-                onTap = {
+                onTap = { part ->
                     haptics.tap()
-                    val nowList = list(now)
-                    val next = Routine.nextTask(nowList, done)
-                    speaker.say(
-                        if (next != null) "Hi ${kid.name}! Next up: ${next.title}." else "Hi ${kid.name}! You're all done. Great job!",
-                    )
+                    // Belly (his power button) tells what's next; head, arms and feet just play.
+                    if (part == NovaPart.BELLY) {
+                        val next = Routine.nextTask(list(now), done)
+                        speaker.say(
+                            if (next != null) "Hi ${kid.name}! Next up: ${next.title}." else "Hi ${kid.name}! You're all done. Great job!",
+                        )
+                    } else {
+                        speaker.say(novaLine(part))
+                    }
                 },
             )
             IconButton(
