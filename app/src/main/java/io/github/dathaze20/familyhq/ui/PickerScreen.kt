@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.scale
@@ -133,34 +134,41 @@ fun PickerScreen(
                 // Nova stands head to feet above the circles and takes about a third of the room
                 // that's left, so big text or a small phone shrinks Nova before anything scrolls.
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                val novaH = minOf(maxHeight * 0.42f, 280.dp)
+                // Everyone must fit, so the circles are planned first and Nova gets what's left.
+                // A circle's height is its glow, light pad, name and title line, and those last two
+                // grow with the phone's text size, so they are measured with the real font scale.
+                val n = ordered.size.coerceAtLeast(1)
+                val cols = if (wide) n else minOf(n, if (n > 4) 3 else 2)
+                val rows = (n + cols - 1) / cols
+                val fontScale = LocalDensity.current.fontScale
+                val labelRoom = 12.dp + 12.dp + 2.dp + 8.dp + (26f * fontScale).dp + (18f * fontScale).dp
+                val gap = if (short) 10.dp else 18.dp
+                val wanted = if (n <= 2) 150.dp else if (n <= 4) 112.dp else 96.dp
+                val byWidth = (maxWidth - gap * (cols - 1)) / cols - 16.dp
+                val circlesFor = { size: androidx.compose.ui.unit.Dp -> (size + labelRoom) * rows + gap * (rows - 1) }
+                // Nova takes up to 42% of the space, but never so much that circles drop below 76dp.
+                val minCircle = minOf(76.dp, byWidth)
+                val novaRoom = minOf(maxHeight * 0.42f, 280.dp, maxHeight - circlesFor(minCircle) - 8.dp)
+                val showNova = !short && novaRoom >= 110.dp
+                val novaH = if (showNova) novaRoom else 0.dp
+                val greetRoom = if (showNova) novaH else (40f * fontScale).dp + 8.dp
+                val fit = minOf(wanted, byWidth, (maxHeight - greetRoom - gap * (rows - 1) - 8.dp) / rows - labelRoom).coerceAtLeast(40.dp)
                 Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (short || novaH < 96.dp) {
-                    FitText(greeting() + ". Who's here?", MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center, maxLines = 2)
+                if (!showNova) {
+                    FitText(greeting() + ". Who's here?", MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center, maxLines = 1)
                 } else {
                     NovaSays(novaGreeting(), greeting() + "! Who's here?", novaH, onTap = { haptics.tap() })
                 }
-                // Everyone always fits on one screen: the circles shrink to fit the space instead
-                // of scrolling or hiding behind the edge.
-                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    val n = ordered.size.coerceAtLeast(1)
-                    val cols = if (wide) n else minOf(n, if (n > 4) 3 else 2)
-                    val rows = (n + cols - 1) / cols
-                    val labelRoom = 56.dp
-                    val gap = if (short) 10.dp else 18.dp
-                    // Fewer people, bigger circles: two people get room to shine.
-                    val fit = minOf(
-                        if (n <= 2) 160.dp else if (n <= 4) 124.dp else 104.dp,
-                        (maxWidth - gap * (cols - 1)) / cols - 16.dp,
-                        (maxHeight - gap * (rows - 1)) / rows - labelRoom,
-                    ).coerceAtLeast(44.dp)
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally),
-                        verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically),
-                        maxItemsInEachRow = cols,
-                    ) {
-                        ordered.forEach { m -> ProfileCircle(m, fit, haptics) { pick(m) } }
+                // Rows built by hand: unlike a flow layout, nothing is ever left out for lack of room.
+                Column(
+                    Modifier.weight(1f).fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    ordered.chunked(cols).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally), modifier = Modifier.fillMaxWidth()) {
+                            row.forEach { m -> ProfileCircle(m, fit, haptics) { pick(m) } }
+                        }
                     }
                 }
                 }
