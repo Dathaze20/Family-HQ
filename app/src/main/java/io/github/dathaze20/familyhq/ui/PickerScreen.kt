@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.scale
@@ -140,16 +141,21 @@ fun PickerScreen(
                 val n = ordered.size.coerceAtLeast(1)
                 val cols = if (wide) n else minOf(n, if (n > 4) 3 else 2)
                 val rows = (n + cols - 1) / cols
-                val fontScale = LocalDensity.current.fontScale
-                val labelRoom = 30.dp + (20f * fontScale).dp + (14f * fontScale).dp
+                // Measure the name line for real at this phone's text size instead of guessing:
+                // glow ring (12) + light pad (12) + gap (2) + one line of name.
+                val measurer = rememberTextMeasurer()
+                val density = LocalDensity.current
+                val nameStyle = MaterialTheme.typography.titleMedium
+                val nameH = remember(nameStyle, density) { with(density) { measurer.measure("Ag", nameStyle).size.height.toDp() } }
+                val labelRoom = 26.dp + nameH
                 val gap = if (short) 10.dp else 18.dp
                 val wanted = if (n <= 2) 150.dp else if (n <= 4) 112.dp else 96.dp
                 val byWidth = (maxWidth - gap * (cols - 1)) / cols - 16.dp
                 val circlesFor = { size: androidx.compose.ui.unit.Dp -> (size + labelRoom) * rows + gap * (rows - 1) }
-                // Nova takes up to a third of the space, but never so much that circles drop below 72dp.
+                // Nova takes up to 40% of the space, but never so much that circles drop below 72dp.
                 val minCircle = minOf(72.dp, byWidth)
-                val novaRoom = minOf(maxHeight * 0.34f, 240.dp, maxHeight - circlesFor(minCircle) - 8.dp)
-                val showNova = !short && novaRoom >= 96.dp
+                val novaRoom = minOf(maxHeight * 0.40f, 240.dp, maxHeight - circlesFor(minCircle) - 8.dp)
+                val showNova = !short && novaRoom >= 90.dp
                 val novaH = if (showNova) novaRoom else 0.dp
                 val greetRoom = if (showNova) novaH else (40f * fontScale).dp + 8.dp
                 val fit = minOf(wanted, byWidth, (maxHeight - greetRoom - gap * (rows - 1) - 8.dp) / rows - labelRoom).coerceAtLeast(40.dp)
@@ -302,17 +308,16 @@ private fun ProfileCircle(m: Member, size: Dp, haptics: Haptics, onClick: () -> 
                 .background(androidx.compose.ui.graphics.Brush.radialGradient(listOf(c.copy(alpha = 0.45f), androidx.compose.ui.graphics.Color.Transparent))),
             contentAlignment = Alignment.Center,
         ) {
-            Avatar(m.name, m.avatar, c, size = size, ring = if (size < 80.dp) 3.dp else 4.dp, holo = true)
+            Avatar(if (m.role == Role.PARENT) m.title.ifBlank { "Parent" } else m.name, m.avatar, c, size = size, ring = if (size < 80.dp) 3.dp else 4.dp, holo = true)
             if (m.role == Role.PARENT) {
                 Text("🔒", fontSize = (size.value * 0.18f).coerceAtLeast(12f).sp, modifier = Modifier.align(Alignment.BottomEnd))
             }
         }
         HoverPad(c, size * 0.8f)
         Spacer(Modifier.height(2.dp))
-        FitText(m.name, MaterialTheme.typography.titleMedium, color = c)
-        if (m.role == Role.PARENT) {
-            FitText(m.title.ifBlank { "Parent" }, MaterialTheme.typography.labelSmall, color = HQ.TextSecondary)
-        }
+        // Parents go by Mom or Dad here (kids shouldn't see first names on the parent circles);
+        // until a title is picked, the circle just says Parent.
+        FitText(if (m.role == Role.PARENT) m.title.ifBlank { "Parent" } else m.name, MaterialTheme.typography.titleMedium, color = c)
     }
 }
 
