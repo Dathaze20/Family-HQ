@@ -39,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.clip
@@ -289,7 +290,7 @@ fun WeatherBall(weather: Weather?, size: androidx.compose.ui.unit.Dp, modifier: 
             ),
             rad, c,
         )
-        androidx.compose.ui.graphics.drawscope.clipPath(clip) {
+        clipPath(clip) {
             val showSun = sky == io.github.dathaze20.familyhq.data.WeatherRules.Sky.SUN || sky == io.github.dathaze20.familyhq.data.WeatherRules.Sky.PARTLY
             if (showSun) {
                 val sc = Offset(c.x - rad * 0.25f, c.y - rad * 0.2f)
