@@ -1,10 +1,35 @@
-# Family HQ
+# Family HQ 🏠
+
+### [⬇ Download Family HQ for Android](https://github.com/Dathaze20/Family-HQ/releases/latest/download/FamilyHQ.apk)
+
+<sub>or [scan a QR code](#install) · [Features](#what-it-does-today)</sub>
 
 **A parent-first family command center for Android.** Kids check off real routines on their own profile, earn real dollars, and save toward real-life rewards. Parents approve the work, run the house, and see everything live on their own phones.
 
 No wall screen. No extra hardware. No subscription. Just the phones the family already has.
 
 [![Build APK](https://github.com/Dathaze20/Family-HQ/actions/workflows/build-apk.yml/badge.svg)](https://github.com/Dathaze20/Family-HQ/actions/workflows/build-apk.yml)
+
+---
+
+## Install
+
+**[→ Download FamilyHQ.apk](https://github.com/Dathaze20/Family-HQ/releases/latest/download/FamilyHQ.apk)**
+
+Or point your phone's camera at this:
+
+<img src="docs/qr-download.png" width="180" alt="QR code to download Family HQ for Android">
+
+No GitHub login is needed. The download is always the newest version. Open it when it finishes to install.
+
+Because the app comes from GitHub and not the Play Store, Android asks first:
+
+- **"Install unknown apps"**: allow it for your browser (or Files app), then go back and tap the download again.
+- **"App blocked to protect your device"** (Google Play Protect): tap **More details → Install anyway**.
+
+**Joining the family on a second phone:** open Family HQ, sign in with that person's own Google account, choose **Join a family**, and type the family code shown on the first phone under **Menu → Family**.
+
+After that the app keeps itself up to date: it offers each new version by itself, no re-download needed.
 
 ---
 

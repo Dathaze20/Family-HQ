@@ -147,6 +147,9 @@ jobs:
           fi
           mkdir -p dist
           cp "$apk" "dist/family-hq-${{ steps.version.outputs.tag }}.apk"
+          # A copy with a name that never changes, so the README's download link and QR code
+          # always point at the newest version. The in-app updater ignores it (it looks for family-hq-*.apk).
+          cp "$apk" "dist/FamilyHQ.apk"
           echo "::notice::signed, pinned and versioned: $(ls dist)"
 
       - name: Show what failed
