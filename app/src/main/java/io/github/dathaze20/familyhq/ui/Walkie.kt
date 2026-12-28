@@ -64,7 +64,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-private val Shell = Color(0xFFFF8A1E)
+private val Shell = Color(0xFF22E3FF)
 private val ShellDark = Color(0xFFC75A00)
 private val Grill = Color(0xFF1B1F33)
 private val Lcd = Color(0xFFB8F5A0)
@@ -125,88 +125,92 @@ fun WalkieScreen(vm: AppViewModel, members: List<Member>, back: Screen, haptics:
         }
         Spacer(Modifier.height(10.dp))
 
-        // The walkie itself.
+        // The walkie itself: Nova as a radio. The picture switches to his talking face while someone
+        // holds the button or a message plays; the words on his visor and button are live.
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            val w = minOf(maxWidth * 0.86f, (maxHeight - 40.dp) * 0.56f)
-            Box(contentAlignment = Alignment.TopCenter) {
-                // Antenna.
-                Box(Modifier.offset(x = w * 0.28f).width(w * 0.09f).height(w * 0.42f).clip(RoundedCornerShape(50)).background(Brush.verticalGradient(listOf(Color(0xFF3A3F55), Color(0xFF14172A)))))
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .padding(top = w * 0.32f)
-                        .width(w)
-                        .clip(RoundedCornerShape(w * 0.14f))
-                        .background(Brush.verticalGradient(listOf(Shell, ShellDark)))
-                        .border(3.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(w * 0.14f))
-                        .padding(w * 0.07f),
-                    verticalArrangement = Arrangement.spacedBy(w * 0.045f),
-                ) {
-                    // Top: the channel knob and the red/green light.
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(w * 0.13f).clip(CircleShape).background(Brush.radialGradient(listOf(Color(0xFF555A70), Color(0xFF1B1E2E)))))
-                        Spacer(Modifier.weight(1f))
-                        Box(
-                            Modifier.size(w * 0.06f).clip(CircleShape)
-                                .background(if (talking) Color(0xFFFF3B3B).copy(alpha = pulse) else if (playingId != null) Color(0xFF3BFF7A).copy(alpha = pulse) else Color(0xFF3A1010)),
-                        )
-                    }
-                    // The little screen.
-                    Column(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Lcd).border(3.dp, Color(0xFF2A3020), RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 6.dp),
-                    ) {
-                        FitText("CH 1 · FAMILY", MaterialTheme.typography.labelSmall.copy(fontFamily = HQ.Space), color = Color(0xFF1E3A12))
-                        FitText(
-                            when {
-                                talking -> "● TALKING…"
-                                sent -> "SENT ✓ OVER"
-                                playingId != null -> "▶ " + (radio.firstOrNull { it.id == playingId }?.name ?: "") + " SAYS…"
-                                else -> "READY · " + (me?.let { radioName(it) } ?: "").uppercase()
-                            },
-                            MaterialTheme.typography.titleMedium.copy(fontFamily = HQ.Space, fontWeight = FontWeight.Black),
-                            color = Color(0xFF16300C),
-                        )
-                    }
-                    // Speaker grill.
-                    Canvas(Modifier.fillMaxWidth().height(w * 0.28f).clip(RoundedCornerShape(12.dp)).background(Grill)) {
-                        val gap = size.height / 6
-                        for (i in 1..5) drawLine(Color(0xFF3A4060), Offset(size.width * 0.08f, gap * i), Offset(size.width * 0.92f, gap * i), strokeWidth = gap * 0.35f)
-                    }
-                    // The big push-to-talk button: hold to talk, let go to send.
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(w * 0.46f)
-                            .clip(CircleShape)
-                            .background(Brush.radialGradient(if (talking) listOf(Color(0xFFFF5A5A), Color(0xFFB00020)) else listOf(Color(0xFF3A3F55), Color(0xFF14172A))))
-                            .border(4.dp, if (talking) Color.White else Color.White.copy(alpha = 0.3f), CircleShape)
-                            .pointerInput(me?.id) {
-                                detectTapGestures(onPress = {
-                                    val who = me ?: return@detectTapGestures
-                                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                                        askMic.launch(Manifest.permission.RECORD_AUDIO)
-                                        return@detectTapGestures
-                                    }
-                                    if (voice == null || !voice.start()) return@detectTapGestures
-                                    haptics.tap()
-                                    talking = true
-                                    tryAwaitRelease()
-                                    talking = false
-                                    val clip = voice.stop()
-                                    if (clip != null) {
-                                        vm.sendRadio(who.id, radioName(who), clip)
-                                        radioBeep()
-                                        haptics.success()
-                                        sent = true
-                                    } else {
-                                        haptics.error()
-                                    }
-                                })
-                            },
-                    ) {
-                        FitText(if (talking) "LET GO\nTO SEND" else "HOLD\nTO TALK", MaterialTheme.typography.titleMedium.copy(fontFamily = HQ.Space, fontWeight = FontWeight.Black), color = Color.White, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    }
+            val h = minOf(maxHeight, maxWidth * 1.5f)
+            val w = h / 1.5f
+            val busy = talking || playingId != null
+            Box(Modifier.size(width = w, height = h)) {
+                androidx.compose.animation.Crossfade(busy, label = "walkieFace") { b ->
+                    androidx.compose.foundation.Image(
+                        androidx.compose.ui.res.painterResource(if (b) io.github.dathaze20.familyhq.R.drawable.walkie_talk else io.github.dathaze20.familyhq.R.drawable.walkie_idle),
+                        contentDescription = "Nova walkie-talkie",
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 }
+                // Antenna light: blinks red while talking, green while a message plays.
+                if (busy) {
+                    Box(
+                        Modifier
+                            .offset(x = w * 0.80f, y = h * 0.055f)
+                            .size(w * 0.11f)
+                            .clip(CircleShape)
+                            .background(Brush.radialGradient(listOf((if (talking) Color(0xFFFF4D6D) else Color(0xFF3BFF7A)).copy(alpha = pulse), Color.Transparent))),
+                    )
+                }
+                // The visor word, glowing cyan like his eyes.
+                Box(Modifier.offset(y = h * 0.205f).fillMaxWidth().height(h * 0.07f).padding(horizontal = w * 0.26f), contentAlignment = Alignment.Center) {
+                    FitText(
+                        when {
+                            talking -> "TALKING"
+                            sent -> "SENT ✓"
+                            playingId != null -> ((radio.firstOrNull { it.id == playingId }?.name ?: "") + " SAYS").uppercase()
+                            else -> "READY"
+                        },
+                        MaterialTheme.typography.headlineMedium.copy(
+                            fontWeight = FontWeight.Black,
+                            shadow = androidx.compose.ui.graphics.Shadow(Color(0xFF22E3FF), blurRadius = 18f),
+                        ),
+                        color = Color(0xFF8FF8FF),
+                    )
+                }
+                // The big push-to-talk button: hold to talk, let go to send.
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .offset(x = w * 0.27f, y = h * 0.53f)
+                        .size(w * 0.46f)
+                        .clip(CircleShape)
+                        .pointerInput(me?.id) {
+                            detectTapGestures(onPress = {
+                                val who = me ?: return@detectTapGestures
+                                if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                                    askMic.launch(Manifest.permission.RECORD_AUDIO)
+                                    return@detectTapGestures
+                                }
+                                if (voice == null || !voice.start()) return@detectTapGestures
+                                haptics.tap()
+                                talking = true
+                                tryAwaitRelease()
+                                talking = false
+                                val clip = voice.stop()
+                                if (clip != null) {
+                                    vm.sendRadio(who.id, radioName(who), clip)
+                                    radioBeep()
+                                    haptics.success()
+                                    sent = true
+                                } else {
+                                    haptics.error()
+                                }
+                            })
+                        },
+                ) {
+                    FitText(
+                        if (talking) "LET GO\nTO SEND" else "HOLD\nTO TALK",
+                        MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Black, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified),
+                        color = Color.White,
+                        maxLines = 2,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.padding(w * 0.05f),
+                    )
+                }
+                Text(
+                    "Talking as " + (me?.let { radioName(it) } ?: ""),
+                    color = HQ.TextSecondary,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
             }
         }
 
