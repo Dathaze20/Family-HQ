@@ -25,7 +25,7 @@ import kotlinx.coroutines.tasks.await
 import java.util.concurrent.TimeUnit
 
 /**
- * "Mason finished Make your bed. Tap to approve." Pings a parent's phone when a kid's job is
+ * "Robin finished Make your bed. Tap to approve." Pings a parent's phone when a kid's job is
  * waiting, without any server (the free Firebase plan has none to send pushes):
  *  - while the app is alive in the background, the live approvals list triggers it at once;
  *  - when the app is closed, Android checks every 15 minutes or so and pings for anything new.

@@ -23,7 +23,7 @@ class HolidaysTest {
     }
 
     @Test fun bannerBeforeChristmas() {
-        assertEquals("🎁 Christmas Eve is tomorrow", Seasons.look(LocalDate.of(2026, 12, 23)).banner)
+        assertEquals("🎁 Christmas Eve is tomorrow", Seasons.look(LocalDate.of(2026, 4, 10)).banner)
         assertEquals("🎄 It's Christmas!", Seasons.look(LocalDate.of(2026, 12, 25)).banner)
         assertEquals(null, Seasons.look(LocalDate.of(2026, 8, 10)).banner)
     }
@@ -212,19 +212,19 @@ class EraserTest {
 }
 
 class BirthdayTest {
-    private val today = LocalDate.of(2026, 12, 22)
-    private val bday = FamilyEvent("b1", "Mason's birthday", "2019-12-23", "🎂", EventKind.BIRTHDAY)
+    private val today = LocalDate.of(2026, 4, 9)
+    private val bday = FamilyEvent("b1", "Robin's birthday", "2015-04-10", "🎂", EventKind.BIRTHDAY)
 
     @Test fun birthdaysComeBackEveryYear() {
         val all = Calendar.merged(listOf(bday), today)
-        assertEquals(listOf("Mason's birthday"), Calendar.on(all, LocalDate.of(2026, 12, 23)).map { it.title })
-        assertEquals(listOf("Mason's birthday"), Calendar.on(all, LocalDate.of(2027, 12, 23)).map { it.title })
-        assertEquals("b1", Calendar.baseId(Calendar.on(all, LocalDate.of(2026, 12, 23)).first().id))
+        assertEquals(listOf("Robin's birthday"), Calendar.on(all, LocalDate.of(2026, 4, 10)).map { it.title })
+        assertEquals(listOf("Robin's birthday"), Calendar.on(all, LocalDate.of(2027, 4, 10)).map { it.title })
+        assertEquals("b1", Calendar.baseId(Calendar.on(all, LocalDate.of(2026, 4, 10)).first().id))
     }
 
     @Test fun bannerTheDayBefore() {
-        assertEquals("🎂 Mason's birthday is tomorrow", Seasons.look(today, listOf(bday)).banner)
-        assertEquals("🎂 Happy Mason's birthday!", Seasons.look(LocalDate.of(2026, 12, 23), listOf(bday)).banner)
+        assertEquals("🎂 Robin's birthday is tomorrow", Seasons.look(today, listOf(bday)).banner)
+        assertEquals("🎂 Happy Robin's birthday!", Seasons.look(LocalDate.of(2026, 4, 10), listOf(bday)).banner)
     }
 
     @Test fun phoneEventPictures() {

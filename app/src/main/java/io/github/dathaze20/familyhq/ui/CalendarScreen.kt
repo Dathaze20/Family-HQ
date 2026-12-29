@@ -469,7 +469,7 @@ private fun EventDialog(start: LocalDate, haptics: Haptics, onDismiss: () -> Uni
                         title = it.take(40)
                         if (!emojiTouched) emoji = io.github.dathaze20.familyhq.data.EventEmoji.guess(it).takeIf { e -> e != "📌" } ?: kindEmoji(kind)
                     },
-                    label = { Text(if (kind == EventKind.BIRTHDAY) "Whose? (Mason's birthday)" else "What? (Pajama day, dentist)") },
+                    label = { Text(if (kind == EventKind.BIRTHDAY) "Whose? (Robin's birthday)" else "What? (Pajama day, dentist)") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 )

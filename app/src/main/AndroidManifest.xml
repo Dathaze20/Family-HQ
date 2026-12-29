@@ -3,7 +3,7 @@
 
     <!-- Firebase sync and Google sign-in. -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- "Mason finished Make your bed": pings a parent's phone when a job is waiting for approval. -->
+    <!-- "A kid finished Make your bed": pings a parent's phone when a job is waiting for approval. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- The crisp taps on every button. -->
     <uses-permission android:name="android.permission.VIBRATE" />
