@@ -23,7 +23,7 @@ class HolidaysTest {
     }
 
     @Test fun bannerBeforeChristmas() {
-        assertEquals("🎁 Christmas Eve is tomorrow", Seasons.look(LocalDate.of(2026, 4, 10)).banner)
+        assertEquals("🎁 Christmas Eve is tomorrow", Seasons.look(LocalDate.of(2026, 12, 23)).banner)
         assertEquals("🎄 It's Christmas!", Seasons.look(LocalDate.of(2026, 12, 25)).banner)
         assertEquals(null, Seasons.look(LocalDate.of(2026, 8, 10)).banner)
     }
